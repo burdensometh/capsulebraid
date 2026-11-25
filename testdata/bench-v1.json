@@ -1,0 +1,209 @@
+{
+  "source": "a102030405060708090a0b0c0d0e0f10",
+  "created_ns": 900,
+  "block_bytes": 96,
+  "quantum": 48,
+  "lanes": 2,
+  "streams": [
+    {
+      "id": 1,
+      "device": {
+        "device": 17,
+        "channels": 2,
+        "label": "pump"
+      },
+      "records": [
+        {
+          "kind": "control",
+          "anchors": [
+            {
+              "id": 1,
+              "tick": 100,
+              "ns": 1000,
+              "numerator": 3,
+              "denominator": 2,
+              "uncertainty_ns": 2
+            }
+          ]
+        },
+        {
+          "kind": "data",
+          "items": [
+            {
+              "group": {
+                "id": 7,
+                "origin": 100,
+                "items": [
+                  {
+                    "clock": {
+                      "id": 2,
+                      "tick": 40,
+                      "ns": 3000,
+                      "numerator": 2,
+                      "denominator": 1,
+                      "uncertainty_ns": 1
+                    }
+                  },
+                  {
+                    "sideband": {
+                      "channel": 1,
+                      "encoding": 1,
+                      "revision": 1,
+                      "unit": "kPa"
+                    }
+                  },
+                  {
+                    "sample": {
+                      "channel": 1,
+                      "clock": 1,
+                      "tick": 4,
+                      "signed": -12
+                    }
+                  },
+                  {
+                    "group": {
+                      "id": 8,
+                      "origin": 3,
+                      "items": [
+                        {
+                          "sideband": {
+                            "channel": 2,
+                            "encoding": 3,
+                            "revision": 2,
+                            "unit": "raw"
+                          }
+                        },
+                        {
+                          "sample": {
+                            "channel": 2,
+                            "clock": 2,
+                            "tick": 40,
+                            "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f4041424344454647",
+                            "quality": 1
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "sideband": {
+                "channel": 1,
+                "encoding": 1,
+                "revision": 3,
+                "unit": "kPa"
+              }
+            },
+            {
+              "sample": {
+                "channel": 1,
+                "clock": 1,
+                "tick": 99,
+                "signed": 31
+              }
+            }
+          ]
+        },
+        {
+          "kind": "control",
+          "anchors": [
+            {
+              "id": 1,
+              "tick": 0,
+              "ns": 1200,
+              "numerator": 4,
+              "denominator": 1
+            }
+          ]
+        },
+        {
+          "kind": "data",
+          "items": [
+            {
+              "sideband": {
+                "channel": 1,
+                "encoding": 1,
+                "revision": 1,
+                "unit": "kPa"
+              }
+            },
+            {
+              "sample": {
+                "channel": 1,
+                "clock": 1,
+                "tick": 3,
+                "signed": 51
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "device": {
+        "device": 29,
+        "channels": 1,
+        "label": "valve"
+      },
+      "records": [
+        {
+          "kind": "control",
+          "anchors": [
+            {
+              "id": 1,
+              "tick": 0,
+              "ns": 900,
+              "numerator": 2,
+              "denominator": 1
+            }
+          ]
+        },
+        {
+          "kind": "data",
+          "items": [
+            {
+              "sideband": {
+                "channel": 1,
+                "encoding": 1,
+                "revision": 1,
+                "unit": "pct"
+              }
+            },
+            {
+              "sample": {
+                "channel": 1,
+                "clock": 1,
+                "tick": 20,
+                "signed": 7
+              }
+            }
+          ]
+        },
+        {
+          "kind": "data",
+          "items": [
+            {
+              "sideband": {
+                "channel": 1,
+                "encoding": 1,
+                "revision": 1,
+                "unit": "pct"
+              }
+            },
+            {
+              "sample": {
+                "channel": 1,
+                "clock": 1,
+                "tick": 25,
+                "signed": 8
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

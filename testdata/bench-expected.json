@@ -1,0 +1,115 @@
+{
+  "source_id": "a102030405060708090a0b0c0d0e0f10",
+  "filter": {},
+  "readings": [
+    {
+      "device": 29,
+      "stream": 2,
+      "record": 3,
+      "channel": 1,
+      "clock": 1,
+      "tick": 20,
+      "ns": 940,
+      "uncertainty_ns": 0,
+      "quality": 0,
+      "revision": 1,
+      "unit": "pct",
+      "signed": 7,
+      "payload_bytes": 8
+    },
+    {
+      "device": 29,
+      "stream": 2,
+      "record": 4,
+      "channel": 1,
+      "clock": 1,
+      "tick": 25,
+      "ns": 950,
+      "uncertainty_ns": 0,
+      "quality": 0,
+      "revision": 1,
+      "unit": "pct",
+      "signed": 8,
+      "payload_bytes": 8
+    },
+    {
+      "device": 17,
+      "stream": 1,
+      "record": 3,
+      "channel": 1,
+      "groups": [
+        7
+      ],
+      "clock": 1,
+      "tick": 4,
+      "ns": 1006,
+      "uncertainty_ns": 2,
+      "quality": 0,
+      "revision": 1,
+      "unit": "kPa",
+      "signed": -12,
+      "payload_bytes": 8
+    },
+    {
+      "device": 17,
+      "stream": 1,
+      "record": 3,
+      "channel": 2,
+      "groups": [
+        7,
+        8
+      ],
+      "clock": 2,
+      "tick": 40,
+      "ns": 3006,
+      "uncertainty_ns": 1,
+      "quality": 1,
+      "revision": 2,
+      "unit": "raw",
+      "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f4041424344454647",
+      "payload_bytes": 72,
+      "payload_ranges": [
+        {
+          "start": 1397,
+          "size": 44
+        },
+        {
+          "start": 1513,
+          "size": 28
+        }
+      ]
+    },
+    {
+      "device": 17,
+      "stream": 1,
+      "record": 3,
+      "channel": 1,
+      "clock": 1,
+      "tick": 99,
+      "ns": 999,
+      "uncertainty_ns": 2,
+      "quality": 0,
+      "revision": 3,
+      "unit": "kPa",
+      "signed": 31,
+      "payload_bytes": 8
+    },
+    {
+      "device": 17,
+      "stream": 1,
+      "record": 5,
+      "channel": 1,
+      "clock": 1,
+      "tick": 3,
+      "ns": 1212,
+      "uncertainty_ns": 0,
+      "quality": 0,
+      "revision": 1,
+      "unit": "kPa",
+      "signed": 51,
+      "payload_bytes": 8
+    }
+  ],
+  "issues": [],
+  "file_bytes": 1971
+}
