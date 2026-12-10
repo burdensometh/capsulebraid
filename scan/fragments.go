@@ -1,10 +1,14 @@
 package scan
 
 import (
+	"bytes"
 	"context"
 
 	"capsulebraid/wire"
 )
+
+// fragmentMagicLE is the little-endian on-disk encoding of 0xb4c1.
+var fragmentMagicLE = [2]byte{0xc1, 0xb4}
 
 func (s *scanner) readFragments(ctx context.Context, block Block, payload []byte) error {
 	cursor := 0
@@ -17,13 +21,33 @@ func (s *scanner) readFragments(ctx context.Context, block Block, payload []byte
 		remaining := payload[cursor:]
 		header, err := wire.ParseFragmentHeader(remaining)
 		if err != nil {
-			return s.badFragmentHeader(block, at, err)
+			// The header cannot be trusted, but later fragments in this same
+			// block may still carry their own intact headers and payloads.
+			// Bound the unowned region to the bytes before the next credible
+			// fragment header instead of abandoning the rest of the block.
+			recovered, rerr := s.resyncFragment(ctx, block, payload, cursor, err)
+			if rerr != nil {
+				return rerr
+			}
+			if recovered < 0 {
+				return nil
+			}
+			cursor = recovered
+			continue
 		}
 		bodyAt := at + wire.FragmentHeaderSize
 		bodyRemaining := remaining[wire.FragmentHeaderSize:]
 		if uint64(header.Bytes) > uint64(len(bodyRemaining)) {
 			err := wire.FormatError(wire.FragmentHeaderInvalid, "fragment exceeds physical block boundary")
-			return s.badFragmentHeader(block, at, err)
+			recovered, rerr := s.resyncFragment(ctx, block, payload, cursor, err)
+			if rerr != nil {
+				return rerr
+			}
+			if recovered < 0 {
+				return nil
+			}
+			cursor = recovered
+			continue
 		}
 		if err := s.fragments.Take(); err != nil {
 			return s.stop(err, at)
@@ -51,14 +75,59 @@ func (s *scanner) readFragments(ctx context.Context, block Block, payload []byte
 	return nil
 }
 
-func (s *scanner) badFragmentHeader(block Block, at int64, cause error) error {
-	unknown := wire.Range{Start: at, Size: block.Payload.End() - at}
+// resyncFragment searches the block payload after the untrusted header at
+// cursor for the next complete, internally credible fragment header. The
+// skipped bytes are reported as an unowned gap; a negative result means no
+// credible header remains inside the block, so its tail stays unowned.
+func (s *scanner) resyncFragment(ctx context.Context, block Block, payload []byte, cursor int, cause error) (int, error) {
+	at := block.Payload.Start + int64(cursor)
+	searchFrom := cursor + 1
+	candidate := s.findFragmentHeader(ctx, payload, searchFrom)
+	unknownEnd := len(payload)
+	if candidate >= 0 {
+		unknownEnd = candidate
+	}
+	unknown := wire.Range{Start: at, Size: int64(unknownEnd - cursor)}
 	issue := wire.IssueFrom(cause, wire.FragmentHeaderInvalid, wire.LostRange, unknown)
 	issue.Block = block.Sequence
 	if err := s.issues.Emit(issue); err != nil {
-		return err
+		return -1, err
 	}
-	return s.gap(unknown)
+	if err := s.gap(unknown); err != nil {
+		return -1, err
+	}
+	if candidate < 0 {
+		return -1, nil
+	}
+	return candidate, nil
+}
+
+// findFragmentHeader returns the payload offset of the next fragment header
+// whose magic and header checksum both verify and whose declared payload fits
+// inside the block. It never trusts a header that cannot be fully read.
+func (s *scanner) findFragmentHeader(ctx context.Context, payload []byte, from int) int {
+	for from >= 0 && from+wire.FragmentHeaderSize <= len(payload) {
+		if err := ctx.Err(); err != nil {
+			return -1
+		}
+		next := bytes.Index(payload[from:], fragmentMagicLE[:])
+		if next < 0 {
+			return -1
+		}
+		next += from
+		if next+wire.FragmentHeaderSize > len(payload) {
+			return -1
+		}
+		// ParseFragmentHeader verifies the magic, header checksum, field ranges
+		// and boundary flags; only then is the candidate treated as credible.
+		candidate := payload[next:]
+		if header, err := wire.ParseFragmentHeader(candidate); err == nil &&
+			uint64(header.Bytes) <= uint64(len(candidate)-wire.FragmentHeaderSize) {
+			return next
+		}
+		from = next + 1
+	}
+	return -1
 }
 
 func (s *scanner) deliverFragment(f Fragment) error {
