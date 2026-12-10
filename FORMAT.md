@@ -24,7 +24,7 @@ The byte fields are magic CBLK (offset 0), block sequence (4), payload bytes (8)
 | Offset | Width | Field |
 | --- | --- | --- |
 | 0 | 2 | Magic 0xb4c1 |
-| 2 | 1 | Record kind, 1 catalog, 2 control, 3 data |
+| 2 | 1 | Record kind, 1 catalog, 2 control, 3 data, 4 outage |
 | 3 | 1 | Flags, bit 0 first, bit 1 last |
 | 4 | 4 | Stream |
 | 8 | 8 | Record |
@@ -49,7 +49,14 @@ A logical record is a bounded sequence of items. The eight-byte item prefix carr
 | 4 sample | Channel u16, encoding u8, quality u8, clock ID u32, tick i64, then value |
 | 5 group | Group ID u32, origin in parent ticks i64, then child items |
 | 6 marker | UTF-8 text |
+| 7 outage note | Channel u16, two reserved zero bytes, from-ns i64, until-ns i64, then optional UTF-8 text |
 
 A catalog is a single declaration and binds a device to the stream. A control record updates persistent clock bindings for that stream. A complete malformed control item with a known clock ID invalidates that clock. Data scopes can define local clocks. A clock lookup moves to the parent only when no local override applies, adding the child's parent origin during that move. Applied normalized time is anchor nanoseconds plus the tick delta multiplied by the numerator and divided by the denominator, truncating toward zero before adding the anchor. Group-local clocks and bands expire at the group boundary. Sidebands are required in the sample's own scope. Within that scope, replacement sideband revisions advance. Encodings are i64 (1), finite IEEE 754 binary64 (2), and opaque bytes (3). Sample quality ranges from 0 through 3.
+
+## Outage note records
+
+A record whose kind is 4 (outage) carries exactly one outage-note item and nothing else. The note is independent evidence that a channel was not sampled over a normalized half-open interval `[from-ns, until-ns)`. Its times are normalized nanoseconds, so the note stays valid no matter how many samples the channel would have produced or how long it stayed silent: one bounded item records the whole outage, and its stored size depends only on the optional text. The channel must not exceed the stream's declared channel count. A note needs neither a clock nor a sideband, so it is delivered even when the stream has no usable clock bindings.
+
+Because the note has its own record, its fragment is named by its fragment header. If the note's payload fails its checksum, the reader reports a fragment checksum issue at the note's original block, stream, record and byte range with impact `outage_lost`, and the note is not counted as a confirmed outage. Samples and other channels in their own records are unaffected. A reader that discards an outage record for any reason (physical gap, truncation, sequence break) likewise classifies the loss as `outage_lost`.
 
 Physical locations refer to one or more block payload intervals. Their per-part logical offsets use the containing record's coordinate system. Replaying a range requires decoding the earlier catalog and clock controls as well.

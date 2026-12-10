@@ -30,6 +30,7 @@ type AuditReport struct {
 	Match              bool              `json:"match"`
 	Checks             int               `json:"checks"`
 	ObservedReadings   int               `json:"observed_readings"`
+	ObservedOutages    int               `json:"observed_outages"`
 	ObservedIssues     int               `json:"observed_issues"`
 	CheckedLocations   int               `json:"checked_locations"`
 	Differences        []Difference      `json:"differences"`
@@ -74,6 +75,13 @@ func (s *Source) Audit(ctx context.Context, expected Expectation, options AuditO
 				}
 				a.report.CheckedLocations++
 			}
+			return nil
+		},
+		OnOutage: func(o wire.OutageEvent) error {
+			if !filter.matchesOutage(o) {
+				return nil
+			}
+			a.outage(o)
 			return nil
 		},
 		OnIssue: a.issue,
@@ -225,8 +233,34 @@ func (a *auditor) issue(i wire.Issue) error {
 	return nil
 }
 
+func (a *auditor) outage(o wire.OutageEvent) {
+	n := a.report.ObservedOutages
+	a.report.ObservedOutages++
+	label := outageKey(o)
+	if n >= len(a.want.Outages) {
+		a.diff(Difference{"outage", n + 1, "presence", "absent", label})
+		return
+	}
+	want := a.want.Outages[n]
+	a.check("outage", n+1, "identity", expectedOutageKey(want), label)
+	if want.Text != "" && o.Text != want.Text {
+		a.check("outage", n+1, "text", want.Text, o.Text)
+	}
+}
+
+func outageKey(o wire.OutageEvent) string {
+	return fmt.Sprintf("stream=%d device=%d record=%d channel=%d [%d,%d)",
+		o.Stream, o.Device, o.Record, o.Channel, o.FromNS, o.UntilNS)
+}
+
+func expectedOutageKey(o ExpectedOutage) string {
+	return fmt.Sprintf("stream=%d device=%d record=%d channel=%d [%d,%d)",
+		o.Stream, o.Device, o.Record, o.Channel, o.FromNS, o.UntilNS)
+}
+
 func (a *auditor) finalize() {
 	a.compare("capture", 0, "reading_count", len(a.want.Readings), a.report.ObservedReadings)
+	a.compare("capture", 0, "outage_count", len(a.want.Outages), a.report.ObservedOutages)
 	a.compare("capture", 0, "issue_count", len(a.want.Issues), a.report.ObservedIssues)
 	a.compare("capture", 0, "omitted_issue_count", 0, a.report.Statistics.OmittedIssues)
 	if a.report.Statistics.Stopped {

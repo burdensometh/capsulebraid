@@ -84,6 +84,21 @@ type MarkerEvent struct {
 	Position Location `json:"position"`
 }
 
+// OutageEvent is a delivered, self-contained missing-sampling note. Its
+// normalized interval does not depend on clock bindings or on how many samples
+// the channel would have produced, so it remains independent evidence after a
+// reopen or a replay.
+type OutageEvent struct {
+	Stream   uint32   `json:"stream"`
+	Record   uint64   `json:"record"`
+	Device   uint64   `json:"device"`
+	Channel  uint16   `json:"channel"`
+	FromNS   int64    `json:"from_ns"`
+	UntilNS  int64    `json:"until_ns"`
+	Text     string   `json:"text,omitempty"`
+	Position Location `json:"position"`
+}
+
 type DeviceEvent struct {
 	Stream   uint32      `json:"stream"`
 	Record   uint64      `json:"record"`

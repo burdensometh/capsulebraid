@@ -17,6 +17,7 @@ type Handler struct {
 	OnReading func(wire.Reading) error
 	OnDevice  func(wire.DeviceEvent) error
 	OnMarker  func(wire.MarkerEvent) error
+	OnOutage  func(wire.OutageEvent) error
 }
 
 type Statistics struct {
@@ -28,6 +29,7 @@ type Statistics struct {
 	Items             int            `json:"items"`
 	Readings          int            `json:"readings"`
 	Markers           int            `json:"markers"`
+	Outages           int            `json:"outages"`
 	PeakActiveRecords int            `json:"peak_active_records"`
 	PeakReservedBytes int64          `json:"peak_reserved_bytes"`
 	Issues            int            `json:"issues"`
@@ -142,12 +144,22 @@ func (s *state) onGap(at wire.Range) error {
 		s.discard(current, item.record)
 		if err := s.issues.Emit(wire.Issue{
 			Code: wire.IncompleteRecord, Detail: "physical gap intersects active assembly",
-			Impact: wire.LostRecord, Range: at, Stream: item.stream, Record: item.record,
+			Impact: lossImpact(item.kind), Range: at, Stream: item.stream, Record: item.record,
 		}); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// lossImpact classifies a lost or unreadable record. Loss of an outage note is
+// reported as lost outage evidence rather than as a confirmed outage, so a
+// consumer never mistakes absent bytes for a recorded downtime.
+func lossImpact(kind wire.RecordKind) wire.Impact {
+	if kind == wire.OutageRecord {
+		return wire.OutageLost
+	}
+	return wire.LostRecord
 }
 
 func (s *state) streamIDs() []uint32 {
@@ -170,7 +182,7 @@ func (s *state) finalize() error {
 		pos := item.layout.Position(0, len(item.data))
 		if err := s.issues.Emit(wire.Issue{
 			Code: wire.IncompleteRecord, Detail: "file ended before the last fragment",
-			Impact: wire.LostRecord, Range: pos.First(), Stream: key, Record: item.record,
+			Impact: lossImpact(item.kind), Range: pos.First(), Stream: key, Record: item.record,
 		}); err != nil {
 			return err
 		}
@@ -286,7 +298,7 @@ func (s *state) start(owner *stream, f scan.Fragment) error {
 
 func (s *state) chainIssue(f scan.Fragment, code wire.Code, detail string) error {
 	return s.issues.Emit(wire.Issue{
-		Code: code, Detail: detail, Impact: wire.LostRecord,
+		Code: code, Detail: detail, Impact: lossImpact(f.Header.Kind),
 		Range: f.Physical, Block: f.Block, Stream: f.Header.Stream, Record: f.Header.Record,
 	})
 }

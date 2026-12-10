@@ -103,6 +103,22 @@ func (f Filter) matches(r wire.Reading) bool {
 	return relation != timeline.Outside
 }
 
+// matchesOutage selects missing-sampling notes whose normalized interval has
+// any part in the replay window. The note interval and the window are both
+// half-open, so [10,20) intersects [20,30) at nothing. Quality does not apply
+// to a note. Like readings, the check respects stream, device and channel
+// selectors.
+func (f Filter) matchesOutage(o wire.OutageEvent) bool {
+	if !accepts(f.Streams, o.Stream) || !accepts(f.Devices, o.Device) ||
+		!accepts(f.Channels, o.Channel) {
+		return false
+	}
+	if f.From == nil && f.Until == nil {
+		return true
+	}
+	return (f.Until == nil || o.FromNS < *f.Until) && (f.From == nil || o.UntilNS > *f.From)
+}
+
 func clippedBounds(ns int64, u uint32) timeline.Interval {
 	const floor, ceiling = -1 << 63, 1<<63 - 1
 	lo, ok := wire.AddInt64(ns, -int64(u))

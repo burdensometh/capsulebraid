@@ -63,6 +63,32 @@ func (s *Source) CheckReading(ctx context.Context, r wire.Reading) error {
 	return fmt.Errorf("physical payload does not match reading value")
 }
 
+// CheckOutage reads the note item back from its recorded position and confirms
+// that its bytes still encode exactly the delivered interval and text. A note
+// whose fragment was damaged is already absent from the delivered set; this
+// recheck guards against byte drift between the decode and the readback.
+func (s *Source) CheckOutage(ctx context.Context, o wire.OutageEvent) error {
+	body, err := s.ReadLocation(ctx, o.Position, wire.OutagePrefix+wire.MaxLabel+wire.ItemHeaderSize)
+	if err != nil {
+		return err
+	}
+	item, err := wire.ReadItem(body, 0)
+	if err != nil {
+		return fmt.Errorf("read back outage note: %w", err)
+	}
+	if item.Kind != wire.OutageNote || item.Length() != len(body) {
+		return fmt.Errorf("physical item does not encode a single outage note")
+	}
+	n, err := wire.ParseOutage(item.Body)
+	if err != nil {
+		return fmt.Errorf("read back outage note value: %w", err)
+	}
+	if n.Channel != o.Channel || n.FromNS != o.FromNS || n.UntilNS != o.UntilNS || n.Text != o.Text {
+		return fmt.Errorf("physical outage note does not match its delivered interval")
+	}
+	return nil
+}
+
 func checkSubset(item, payload wire.Location) error {
 	p := 0
 	for _, whole := range item.Parts {

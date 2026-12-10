@@ -67,9 +67,17 @@ func (s *scanner) deliverFragment(f Fragment) error {
 	if f.ChecksumOK {
 		s.stats.ValidFragments++
 	} else {
+		// A damaged outage-note fragment is reported as lost outage evidence,
+		// not as a confirmed outage: its bytes are gone, so the note must not
+		// be treated as delivered. The issue still names its block, stream,
+		// record and byte range, which is the note's original position.
+		impact, detail := wire.LostRecord, "fragment payload checksum mismatch"
+		if f.Header.Kind == wire.OutageRecord {
+			impact, detail = wire.OutageLost, "outage note fragment payload checksum mismatch"
+		}
 		if err := s.issues.Emit(wire.Issue{
-			Code: wire.FragmentChecksum, Detail: "fragment payload checksum mismatch",
-			Impact: wire.LostRecord, Range: f.Payload, Block: f.Block,
+			Code: wire.FragmentChecksum, Detail: detail,
+			Impact: impact, Range: f.Payload, Block: f.Block,
 			Stream: f.Header.Stream, Record: f.Header.Record,
 		}); err != nil {
 			return err

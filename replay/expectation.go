@@ -20,6 +20,7 @@ type Expectation struct {
 	FileBytes *int64            `json:"file_bytes,omitempty"`
 	Filter    Filter            `json:"filter"`
 	Readings  []ExpectedReading `json:"readings"`
+	Outages   []ExpectedOutage  `json:"outages,omitempty"`
 	Issues    []ExpectedIssue   `json:"issues"`
 }
 
@@ -52,6 +53,23 @@ type ExpectedIssue struct {
 	Channel uint16      `json:"channel,omitempty"`
 	Block   *uint32     `json:"block,omitempty"`
 	Range   *wire.Range `json:"range,omitempty"`
+}
+
+type ExpectedOutage struct {
+	Stream  uint32 `json:"stream"`
+	Device  uint64 `json:"device"`
+	Record  uint64 `json:"record"`
+	Channel uint16 `json:"channel"`
+	FromNS  int64  `json:"from_ns"`
+	UntilNS int64  `json:"until_ns"`
+	Text    string `json:"text,omitempty"`
+}
+
+func (o ExpectedOutage) validate() error {
+	if o.Stream == 0 || o.Device == 0 || o.Record == 0 || o.Channel == 0 || o.FromNS >= o.UntilNS {
+		return fmt.Errorf("missing or invalid outage identity or interval")
+	}
+	return nil
 }
 
 func ReadExpectation(in io.Reader) (Expectation, error) {
@@ -90,12 +108,17 @@ func (e Expectation) validate() error {
 	if e.Readings == nil || e.Issues == nil {
 		return fmt.Errorf("expectation must provide both readings and issues arrays")
 	}
-	if len(e.Readings) > MaxExpectations || len(e.Issues) > MaxExpectations {
+	if len(e.Readings) > MaxExpectations || len(e.Issues) > MaxExpectations || len(e.Outages) > MaxExpectations {
 		return fmt.Errorf("expectation count exceeds row budget")
 	}
 	for idx, row := range e.Readings {
 		if err := row.validate(); err != nil {
 			return fmt.Errorf("expectation reading %d: %w", idx+1, err)
+		}
+	}
+	for idx, o := range e.Outages {
+		if err := o.validate(); err != nil {
+			return fmt.Errorf("expectation outage %d: %w", idx+1, err)
 		}
 	}
 	for idx, issue := range e.Issues {
@@ -108,7 +131,7 @@ func (e Expectation) validate() error {
 
 func (e ExpectedIssue) valid() bool {
 	switch e.Impact {
-	case wire.Notice, wire.LostRange, wire.LostSample, wire.LostRecord, wire.LostClock, wire.Stopped:
+	case wire.Notice, wire.LostRange, wire.LostSample, wire.LostRecord, wire.LostClock, wire.Stopped, wire.OutageLost:
 		return e.Code != "" && (e.Range == nil || e.Range.Valid())
 	default:
 		return false

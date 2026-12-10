@@ -153,10 +153,14 @@ const (
 	Catalog RecordKind = 1
 	Control RecordKind = 2
 	Data    RecordKind = 3
+	// OutageRecord carries one missing-sampling note. Giving the note its own
+	// record lets a damaged note fragment be named from its header alone, and
+	// keeps its loss from taking samples in the same record with it.
+	OutageRecord RecordKind = 4
 )
 
 func (k RecordKind) Valid() bool {
-	return k >= Catalog && k <= Data
+	return k >= Catalog && k <= OutageRecord
 }
 
 func (k RecordKind) String() string {
@@ -167,6 +171,8 @@ func (k RecordKind) String() string {
 		return "control"
 	case Data:
 		return "data"
+	case OutageRecord:
+		return "outage"
 	default:
 		return "unknown"
 	}

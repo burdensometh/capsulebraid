@@ -29,13 +29,19 @@ func (s *state) record(owner *stream, a *assembly) error {
 			return s.missingDevice(a)
 		}
 		return s.data(owner, a)
+	case wire.OutageRecord:
+		if owner.decl.Device == 0 {
+			return s.missingDevice(a)
+		}
+		return s.outage(owner, a)
 	}
 	return nil
 }
 
 func (s *state) missingDevice(a *assembly) error {
-	return s.report(a, 0, a.total, wire.DeclarationInvalid, wire.LostRecord,
-		"stream has no trusted device declaration", 0, 0)
+	return s.reportError(a, 0, a.total,
+		wire.FormatError(wire.DeclarationInvalid, "stream has no trusted device declaration"),
+		lossImpact(a.kind), 0, 0)
 }
 
 func (s *state) catalog(owner *stream, a *assembly) error {
@@ -123,6 +129,45 @@ func (a *assembly) origin(item wire.Item) wire.Origin {
 
 func unknown(k wire.ItemKind) bool {
 	return k > wire.Marker
+}
+
+// outage parses a missing-sampling note record and delivers it as independent
+// evidence. The record must hold exactly one well-formed note for a channel the
+// device declared. A note never needs a clock or a sideband, so it is reported
+// even when the stream's clock bindings are unusable and stays valid across the
+// whole window it names.
+func (s *state) outage(owner *stream, a *assembly) error {
+	if a.total < wire.ItemHeaderSize+wire.OutagePrefix {
+		return s.report(a, 0, a.total, wire.OutageInvalid, wire.OutageLost,
+			"outage record is too short for a note", 0, 0)
+	}
+	if err := s.takeItem(a, 0); err != nil {
+		return err
+	}
+	item, err := wire.ReadItem(a.data, 0)
+	if err != nil {
+		return s.reportError(a, 0, a.total, err, wire.OutageLost, 0, 0)
+	}
+	if item.Kind != wire.OutageNote || item.Length() != a.total {
+		return s.report(a, 0, a.total, wire.OutageInvalid, wire.OutageLost,
+			"outage record must hold exactly one note item", 0, 0)
+	}
+	o, err := wire.ParseOutage(item.Body)
+	if err == nil && o.Channel > owner.decl.Channels {
+		err = wire.FormatError(wire.OutageInvalid, "outage channel exceeds device declaration")
+	}
+	if err != nil {
+		return s.reportError(a, item.Start, item.Length(), err, wire.OutageLost, 0, o.Channel)
+	}
+	s.stats.Outages++
+	if s.handler.OnOutage == nil {
+		return nil
+	}
+	return s.handler.OnOutage(wire.OutageEvent{
+		Stream: a.stream, Record: a.record, Device: owner.decl.Device,
+		Channel: o.Channel, FromNS: o.FromNS, UntilNS: o.UntilNS, Text: o.Text,
+		Position: a.layout.Position(item.Start, item.Length()),
+	})
 }
 
 func (s *state) takeItem(a *assembly, where int) error {

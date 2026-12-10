@@ -36,6 +36,7 @@ const (
 	SampleInvalid         Code = "sample_invalid"
 	GroupInvalid          Code = "group_invalid"
 	MarkerInvalid         Code = "marker_invalid"
+	OutageInvalid         Code = "outage_invalid"
 	ResourceLimit         Code = "resource_limit"
 	CursorInvalid         Code = "cursor_invalid"
 	SourceChanged         Code = "source_changed"
@@ -92,6 +93,9 @@ const (
 	LostClock  Impact = "clock"
 	LostSample Impact = "sample"
 	Stopped    Impact = "stopped"
+	// OutageLost marks a missing-sampling note whose bytes could not be
+	// trusted. It is not a confirmed outage; consumers must keep it separate.
+	OutageLost Impact = "outage_lost"
 )
 
 func (i Issue) Error() string {

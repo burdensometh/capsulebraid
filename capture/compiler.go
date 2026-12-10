@@ -44,6 +44,9 @@ func (c *compiler) compile(s Stream, number int) ([]byte, wire.RecordKind, error
 		case "data":
 			kind = wire.Data
 			body, err = c.data(s, r)
+		case "outage":
+			kind = wire.OutageRecord
+			body, err = c.outage(s, r)
 		default:
 			err = fmt.Errorf("invalid record kind %q", r.Kind)
 		}
@@ -97,12 +100,32 @@ func (c *compiler) control(stream uint32, r Record) ([]byte, error) {
 }
 
 func (c *compiler) data(s Stream, r Record) ([]byte, error) {
-	if len(r.Items) == 0 || len(r.Anchors) != 0 {
+	if len(r.Items) == 0 || len(r.Anchors) != 0 || r.Outage != nil {
 		return nil, fmt.Errorf("data record needs items")
 	}
 	root := &compileScope{clock: c.clocks.Scope(s.ID, c.limits.Clocks)}
 	defer root.clock.Close()
 	return c.scope(root, s.Device.Channels, r.Items, 0)
+}
+
+// outage compiles a single missing-sampling note record. The note is one
+// bounded item, so its stored size depends only on the note text, never on how
+// long the channel stayed silent or how fast it usually sampled.
+func (c *compiler) outage(s Stream, r Record) ([]byte, error) {
+	if r.Outage == nil || len(r.Anchors) != 0 || len(r.Items) != 0 {
+		return nil, fmt.Errorf("outage record needs exactly one note")
+	}
+	if r.Outage.Channel > s.Device.Channels {
+		return nil, fmt.Errorf("outage channel %d exceeds declared channel count", r.Outage.Channel)
+	}
+	if err := c.items.Take(); err != nil {
+		return nil, err
+	}
+	body, err := r.Outage.Encode()
+	if err != nil {
+		return nil, err
+	}
+	return c.append(nil, wire.OutageNote, 0, body)
 }
 
 type compileScope struct {

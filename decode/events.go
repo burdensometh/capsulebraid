@@ -13,6 +13,7 @@ type Event struct {
 	Device  *wire.DeviceEvent   `json:"device,omitempty"`
 	Reading *wire.Reading       `json:"reading,omitempty"`
 	Marker  *wire.MarkerEvent   `json:"marker,omitempty"`
+	Outage  *wire.OutageEvent   `json:"outage,omitempty"`
 	Issue   *wire.Issue         `json:"issue,omitempty"`
 	Summary *Statistics         `json:"summary,omitempty"`
 }
@@ -28,6 +29,7 @@ func Events(ctx context.Context, f *scan.File, emit func(Event) error) (Statisti
 		OnDevice:  func(d wire.DeviceEvent) error { return emit(Event{Device: &d}) },
 		OnReading: func(r wire.Reading) error { return emit(Event{Reading: &r}) },
 		OnMarker:  func(m wire.MarkerEvent) error { return emit(Event{Marker: &m}) },
+		OnOutage:  func(o wire.OutageEvent) error { return emit(Event{Outage: &o}) },
 		OnIssue:   func(i wire.Issue) error { return emit(Event{Issue: &i}) },
 	}
 	stats, err := Run(ctx, f, h)

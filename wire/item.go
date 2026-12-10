@@ -9,12 +9,13 @@ import (
 type ItemKind uint8
 
 const (
-	Declare  ItemKind = 1
-	Clock    ItemKind = 2
-	Sideband ItemKind = 3
-	Sample   ItemKind = 4
-	Group    ItemKind = 5
-	Marker   ItemKind = 6
+	Declare    ItemKind = 1
+	Clock      ItemKind = 2
+	Sideband   ItemKind = 3
+	Sample     ItemKind = 4
+	Group      ItemKind = 5
+	Marker     ItemKind = 6
+	OutageNote ItemKind = 7
 )
 
 const OptionalItem = 1
@@ -316,4 +317,59 @@ func MarkerText(b []byte) (string, error) {
 		return string(b), nil
 	}
 	return "", FormatError(MarkerInvalid, "invalid marker text")
+}
+
+// OutagePrefix is the fixed width of an outage note before its optional text.
+// The note is one bounded item, so its cost does not depend on how long the
+// channel stayed silent or how many samples would have been taken.
+const OutagePrefix = 20
+
+// Outage records that a channel was not sampled over a normalized interval.
+// The interval is half-open [FromNS, UntilNS). Times are normalized nanoseconds
+// so the note stands as independent evidence, unaffected by later clock edits
+// or missing samples.
+type Outage struct {
+	Channel uint16 `json:"channel"`
+	FromNS  int64  `json:"from_ns"`
+	UntilNS int64  `json:"until_ns"`
+	Text    string `json:"text,omitempty"`
+}
+
+func (o Outage) Validate() error {
+	if o.Channel == 0 {
+		return FormatError(OutageInvalid, "outage note needs a channel")
+	}
+	if o.FromNS >= o.UntilNS {
+		return FormatError(OutageInvalid, "outage interval must be nonempty and increasing")
+	}
+	if o.Text != "" && !validLabel(o.Text) {
+		return FormatError(OutageInvalid, "invalid outage note text")
+	}
+	return nil
+}
+
+func (o Outage) Encode() ([]byte, error) {
+	if err := o.Validate(); err != nil {
+		return nil, err
+	}
+	b := make([]byte, OutagePrefix+len(o.Text))
+	le.PutUint16(b, o.Channel)
+	le.PutUint64(b[4:], uint64(o.FromNS))
+	le.PutUint64(b[12:], uint64(o.UntilNS))
+	copy(b[OutagePrefix:], o.Text)
+	return b, nil
+}
+
+func ParseOutage(b []byte) (Outage, error) {
+	var o Outage
+	if len(b) >= 2 {
+		o.Channel = le.Uint16(b)
+	}
+	if len(b) < OutagePrefix || len(b) > OutagePrefix+MaxLabel || le.Uint16(b[2:]) != 0 {
+		return o, FormatError(OutageInvalid, "invalid outage note width or reserved data")
+	}
+	o.FromNS = int64(le.Uint64(b[4:]))
+	o.UntilNS = int64(le.Uint64(b[12:]))
+	o.Text = string(b[OutagePrefix:])
+	return o, o.Validate()
 }

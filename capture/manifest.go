@@ -35,6 +35,7 @@ type Record struct {
 	Kind    string        `json:"kind"`
 	Anchors []wire.Anchor `json:"anchors,omitempty"`
 	Items   []Node        `json:"items,omitempty"`
+	Outage  *wire.Outage  `json:"outage,omitempty"`
 }
 
 type Node struct {
@@ -205,7 +206,7 @@ func (s Sample) value() (wire.Value, error) {
 }
 
 func (e Extension) encode() ([]byte, error) {
-	if wire.ItemKind(e.Type) <= wire.Marker {
+	if wire.ItemKind(e.Type) <= wire.OutageNote {
 		return nil, fmt.Errorf("extension type must follow the built-in type range")
 	}
 	if len(e.Hex) > 2*(wire.MaxRecord-wire.ItemHeaderSize) {

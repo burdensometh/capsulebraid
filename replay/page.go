@@ -24,15 +24,16 @@ type Options struct {
 }
 
 type Page struct {
-	Source           Identity          `json:"source"`
-	Filter           Filter            `json:"filter"`
-	Readings         []wire.Reading    `json:"readings"`
-	Issues           []wire.Issue      `json:"issues"`
-	Statistics       decode.Statistics `json:"statistics"`
-	Next             string            `json:"next,omitempty"`
-	Matched          int               `json:"matched"`
-	ReadingBytes     int               `json:"reading_bytes"`
-	CheckedLocations int               `json:"checked_locations"`
+	Source           Identity           `json:"source"`
+	Filter           Filter             `json:"filter"`
+	Readings         []wire.Reading     `json:"readings"`
+	Outages          []wire.OutageEvent `json:"outages"`
+	Issues           []wire.Issue       `json:"issues"`
+	Statistics       decode.Statistics  `json:"statistics"`
+	Next             string             `json:"next,omitempty"`
+	Matched          int                `json:"matched"`
+	ReadingBytes     int                `json:"reading_bytes"`
+	CheckedLocations int                `json:"checked_locations"`
 }
 
 type pager struct {
@@ -69,7 +70,10 @@ func (s *Source) Replay(ctx context.Context, options Options) (Page, error) {
 	}
 	p := pager{
 		ctx: ctx, source: s, options: options, found: options.After == "",
-		page: Page{Source: s.Identity(), Filter: filter, Readings: []wire.Reading{}, Issues: []wire.Issue{}},
+		page: Page{
+			Source: s.Identity(), Filter: filter,
+			Readings: []wire.Reading{}, Outages: []wire.OutageEvent{}, Issues: []wire.Issue{},
+		},
 	}
 	if !p.found {
 		p.cursor, err = parseCursor(options.After, s.digest, filterHash, s.info.Size())
@@ -79,6 +83,7 @@ func (s *Source) Replay(ctx context.Context, options Options) (Page, error) {
 	}
 	p.page.Statistics, err = decode.Run(ctx, s.capture, decode.Handler{
 		OnReading: p.reading,
+		OnOutage:  p.outage,
 		OnIssue:   p.issue,
 	})
 	if err != nil {
@@ -101,6 +106,27 @@ func (s *Source) Replay(ctx context.Context, options Options) (Page, error) {
 
 func (p *pager) issue(i wire.Issue) error {
 	p.page.Issues = append(p.page.Issues, i)
+	return nil
+}
+
+// outage delivers missing-sampling notes independently of reading paging. A
+// note is a single bounded object, so it does not consume the row budget, and
+// it is reported for the whole selected window even when the page stops on its
+// reading budget. Notes are delivered only when their interval intersects the
+// replay window. On a resumed page (one with a cursor) notes are withheld: the
+// first page already reported the whole window's notes, so repeating them would
+// duplicate evidence across pages rather than extend it.
+func (p *pager) outage(o wire.OutageEvent) error {
+	if p.options.After != "" || !p.page.Filter.matchesOutage(o) {
+		return nil
+	}
+	if p.options.CheckLocations {
+		if err := p.source.CheckOutage(p.ctx, o); err != nil {
+			return err
+		}
+		p.page.CheckedLocations++
+	}
+	p.page.Outages = append(p.page.Outages, o)
 	return nil
 }
 
