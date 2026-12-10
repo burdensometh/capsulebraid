@@ -19,11 +19,11 @@ func (s *state) record(owner *stream, a *assembly) error {
 	switch a.kind {
 	case wire.Catalog:
 		return s.catalog(owner, a)
-	case wire.Control:
+	case wire.Control, wire.CalibrationRecord:
 		if owner.decl.Device == 0 {
 			return s.missingDevice(a)
 		}
-		return s.control(a)
+		return s.control(owner, a)
 	case wire.Data:
 		if owner.decl.Device == 0 {
 			return s.missingDevice(a)
@@ -70,7 +70,7 @@ func (s *state) catalog(owner *stream, a *assembly) error {
 	return nil
 }
 
-func (s *state) control(a *assembly) error {
+func (s *state) control(owner *stream, a *assembly) error {
 	tx := s.clocks.Begin(a.stream)
 	for pos := 0; pos < a.total; {
 		if err := s.takeItem(a, pos); err != nil {
@@ -81,7 +81,7 @@ func (s *state) control(a *assembly) error {
 			s.clocks.Reset(a.stream)
 			return s.reportError(a, pos, a.total-pos, err, wire.LostClock, 0, 0)
 		}
-		if err := s.controlItem(tx, a, item); err != nil {
+		if err := s.controlItem(owner.decl, tx, a, item); err != nil {
 			return err
 		}
 		pos += item.Length()
@@ -92,7 +92,10 @@ func (s *state) control(a *assembly) error {
 	return nil
 }
 
-func (s *state) controlItem(tx *timeline.Update, a *assembly, item wire.Item) error {
+func (s *state) controlItem(decl wire.Declaration, tx *timeline.Update, a *assembly, item wire.Item) error {
+	if item.Kind == wire.Calibration {
+		return s.applyCalibration(a, item, decl)
+	}
 	if item.Kind != wire.Clock {
 		if unknown(item.Kind) && item.Flags&wire.OptionalItem != 0 {
 			return nil

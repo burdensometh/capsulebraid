@@ -20,19 +20,20 @@ type Handler struct {
 }
 
 type Statistics struct {
-	Physical          scan.Stats     `json:"physical"`
-	Clocks            timeline.Stats `json:"clocks"`
-	Records           int            `json:"records"`
-	Discarded         int            `json:"discarded_records"`
-	Devices           int            `json:"devices"`
-	Items             int            `json:"items"`
-	Readings          int            `json:"readings"`
-	Markers           int            `json:"markers"`
-	PeakActiveRecords int            `json:"peak_active_records"`
-	PeakReservedBytes int64          `json:"peak_reserved_bytes"`
-	Issues            int            `json:"issues"`
-	OmittedIssues     int            `json:"omitted_issues"`
-	Stopped           bool           `json:"stopped"`
+	Physical          scan.Stats                `json:"physical"`
+	Clocks            timeline.Stats            `json:"clocks"`
+	Calibrations      timeline.CalibrationStats `json:"calibrations"`
+	Records           int                       `json:"records"`
+	Discarded         int                       `json:"discarded_records"`
+	Devices           int                       `json:"devices"`
+	Items             int                       `json:"items"`
+	Readings          int                       `json:"readings"`
+	Markers           int                       `json:"markers"`
+	PeakActiveRecords int                       `json:"peak_active_records"`
+	PeakReservedBytes int64                     `json:"peak_reserved_bytes"`
+	Issues            int                       `json:"issues"`
+	OmittedIssues     int                       `json:"omitted_issues"`
+	Stopped           bool                      `json:"stopped"`
 }
 
 type state struct {
@@ -41,6 +42,7 @@ type state struct {
 	handler       Handler
 	stats         Statistics
 	clocks        *timeline.Book
+	calibrations  *timeline.CalibrationBook
 	issues        wire.IssueSink
 	streams       map[uint32]*stream
 	devices       map[uint64]uint32
@@ -82,6 +84,7 @@ func Run(ctx context.Context, f *scan.File, handler Handler) (Statistics, error)
 		handler:       handler,
 		limits:        limits,
 		clocks:        timeline.NewBook(limits.Clocks),
+		calibrations:  timeline.NewCalibrationBook(),
 		issues:        wire.IssueSink{Max: limits.Issues, Deliver: handler.OnIssue},
 		streams:       make(map[uint32]*stream),
 		devices:       make(map[uint64]uint32),
@@ -104,6 +107,7 @@ func Run(ctx context.Context, f *scan.File, handler Handler) (Statistics, error)
 		err = s.finalize()
 	}
 	s.stats.Clocks = s.clocks.Stats()
+	s.stats.Calibrations = s.calibrations.Stats()
 	s.stats.Items = s.itemCounter.Used()
 	s.stats.Readings = s.sampleCounter.Used()
 	s.stats.Issues = s.issues.Count
@@ -133,6 +137,7 @@ func stopFragment(f scan.Fragment, message string) error {
 
 func (s *state) onGap(at wire.Range) error {
 	s.clocks.ResetAll()
+	s.calibrations.ResetAll()
 	for _, key := range s.streamIDs() {
 		current := s.streams[key]
 		if current.current == nil {
@@ -189,7 +194,7 @@ func (s *state) finishAssembly(owner *stream) *assembly {
 func (s *state) discard(owner *stream, id uint64) {
 	if owner.current != nil && owner.current.record == id {
 		item := s.finishAssembly(owner)
-		if item.kind == wire.Control {
+		if isControlKind(item.kind) {
 			s.clocks.Reset(item.stream)
 		}
 	}
@@ -197,6 +202,13 @@ func (s *state) discard(owner *stream, id uint64) {
 		s.stats.Discarded++
 		owner.discarded = id
 	}
+}
+
+// isControlKind reports whether a record kind carries persistent clock or
+// calibration updates and therefore invalidates trusted root mappings when
+// its assembly is lost.
+func isControlKind(kind wire.RecordKind) bool {
+	return kind == wire.Control || kind == wire.CalibrationRecord
 }
 
 func (s *state) onFragment(f scan.Fragment) error {
@@ -219,7 +231,7 @@ func (s *state) onFragment(f scan.Fragment) error {
 	}
 	if !f.ChecksumOK {
 		s.discard(owner, h.Record)
-		if h.Kind == wire.Control {
+		if isControlKind(h.Kind) {
 			s.clocks.Reset(h.Stream)
 		}
 		return nil
@@ -235,7 +247,7 @@ func (s *state) onFragment(f scan.Fragment) error {
 	if item.kind != h.Kind || item.total != int(h.Total) ||
 		item.next != h.Ordinal || len(item.data) != int(h.Offset) {
 		s.discard(owner, h.Record)
-		if h.Kind == wire.Control {
+		if isControlKind(h.Kind) {
 			s.clocks.Reset(h.Stream)
 		}
 		return s.chainIssue(f, wire.FragmentSequence, "fragment does not continue the active record")
@@ -255,7 +267,7 @@ func (s *state) orphan(owner *stream, f scan.Fragment) error {
 		return nil
 	}
 	s.discard(owner, h.Record)
-	if h.Kind == wire.Control {
+	if isControlKind(h.Kind) {
 		s.clocks.Reset(h.Stream)
 	}
 	return s.chainIssue(f, wire.FragmentSequence, "continuation has no trusted first fragment")

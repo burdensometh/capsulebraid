@@ -17,6 +17,20 @@ type Scope struct {
 	local      map[uint32]edit
 	blockOuter bool
 	closed     bool
+
+	// calib, when set on the root scope, supplies committed atomic
+	// calibration-group bindings after the legacy per-clock root misses.
+	calib       *CalibrationBook
+	calibStream uint32
+}
+
+// SetCalibration attaches the stream's calibration-group book to this scope
+// (typically the root scope of a data record). It returns the scope for
+// convenient chaining.
+func (s *Scope) SetCalibration(book *CalibrationBook, stream uint32) *Scope {
+	s.calib = book
+	s.calibStream = stream
+	return s
 }
 
 func (s *Scope) Enter(origin int64) (*Scope, error) {
@@ -96,6 +110,15 @@ func (s *Scope) Resolve(id uint32, tick int64) (Stamp, error) {
 		if cursor.parent == nil {
 			if binding, ok := cursor.root[id]; ok {
 				return binding.Stamp(tick)
+			}
+			if cursor.calib != nil {
+				stamp, _, found, err := cursor.calib.Resolve(cursor.calibStream, id, tick)
+				if err != nil {
+					return Stamp{}, err
+				}
+				if found {
+					return stamp, nil
+				}
 			}
 			break
 		}

@@ -12,6 +12,9 @@ type Stamp struct {
 	Tick        int64
 	Uncertainty uint32
 	Binding     Binding
+	// Calibration is non-nil when the stamp was resolved through a committed
+	// atomic calibration group rather than a legacy per-clock root binding.
+	Calibration *CalibrationRef
 }
 
 type Binding struct {

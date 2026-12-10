@@ -84,18 +84,31 @@ func (s *Source) prove(ctx context.Context, report *TraceReport) error {
 	if err := s.CheckReading(ctx, r); err != nil {
 		return err
 	}
-	clock, band, err := s.verifyControls(ctx, r)
-	if err != nil {
-		return err
+	var clockOrigin wire.Origin = r.ClockOrigin
+	if r.Calibration != nil {
+		clock, err := s.verifyCalibrationClock(ctx, r)
+		if err != nil {
+			return err
+		}
+		band, err := s.verifyBand(ctx, r)
+		if err != nil {
+			return err
+		}
+		report.Clock, report.Sideband = &clock, &band
+	} else {
+		clock, band, err := s.verifyControls(ctx, r)
+		if err != nil {
+			return err
+		}
+		report.Clock, report.Sideband = &clock, &band
 	}
-	report.Clock, report.Sideband = &clock, &band
-	all := make([]*tracedPart, 0, len(r.Item.Parts)+len(r.ClockOrigin.Item.Parts)+len(r.BandOrigin.Item.Parts))
+	all := make([]*tracedPart, 0, len(r.Item.Parts)+len(clockOrigin.Item.Parts)+len(r.BandOrigin.Item.Parts))
 	for _, source := range []struct {
 		role string
 		loc  wire.Origin
 	}{
 		{"sample", wire.Origin{Record: r.Record, Item: r.Item}},
-		{"clock", r.ClockOrigin},
+		{"clock", clockOrigin},
 		{"sideband", r.BandOrigin},
 	} {
 		for _, part := range source.loc.Item.Parts {
@@ -150,19 +163,77 @@ func (s *Source) verifyControls(ctx context.Context, r wire.Reading) (wire.Ancho
 	if a.ID != r.Clock || stamp.NS != r.NS || stamp.Uncertainty != r.Uncertainty {
 		return a, band, fmt.Errorf("clock origin disagrees with reading")
 	}
-	item, err = s.readControl(ctx, r.BandOrigin, wire.Sideband, wire.ItemHeaderSize+8+wire.MaxLabel)
+	band, err = s.verifyBand(ctx, r)
 	if err != nil {
 		return a, band, err
+	}
+	return a, band, nil
+}
+
+// verifyBand re-reads and cross-checks the sideband item that interpreted the
+// sample encoding and revision.
+func (s *Source) verifyBand(ctx context.Context, r wire.Reading) (wire.Band, error) {
+	var band wire.Band
+	if r.BandOrigin.Record != r.Record {
+		return band, fmt.Errorf("sideband origin lies outside the sample record")
+	}
+	item, err := s.readControl(ctx, r.BandOrigin, wire.Sideband, wire.ItemHeaderSize+8+wire.MaxLabel)
+	if err != nil {
+		return band, err
 	}
 	band, err = wire.ParseBand(item.Body)
 	if err != nil {
-		return a, band, err
+		return band, err
 	}
 	if band.Channel != r.Channel || band.Encoding != r.Encoding ||
 		band.Revision != r.Revision || band.Unit != r.Unit {
-		return a, band, fmt.Errorf("sideband origin disagrees with reading")
+		return band, fmt.Errorf("sideband origin disagrees with reading")
 	}
-	return a, band, nil
+	return band, nil
+}
+
+// verifyCalibrationClock re-reads the atomic calibration-group item named by
+// the reading's provenance, locates the applied member, and recomputes the
+// normalized time from its anchor.
+func (s *Source) verifyCalibrationClock(ctx context.Context, r wire.Reading) (wire.Anchor, error) {
+	cs := r.Calibration
+	if cs == nil {
+		return wire.Anchor{}, fmt.Errorf("reading has no calibration source")
+	}
+	limit := wire.ItemHeaderSize + wire.CalibrationGroupPrefix +
+		wire.CalibrationMemberWidth*wire.MaxCalibrationMembers
+	item, err := s.readControl(ctx, cs.Origin, wire.Calibration, limit)
+	if err != nil {
+		return wire.Anchor{}, err
+	}
+	group, err := wire.ParseCalibrationGroup(item.Body)
+	if err != nil {
+		return wire.Anchor{}, err
+	}
+	var member *wire.CalibrationMember
+	for i := range group.Members {
+		candidate := &group.Members[i]
+		if candidate.Channel == cs.Channel && candidate.Anchor.ID == r.Clock {
+			member = candidate
+			break
+		}
+	}
+	if member == nil {
+		return wire.Anchor{}, fmt.Errorf("calibration group %d does not contain the applied channel %d clock %d",
+			cs.GroupID, cs.Channel, r.Clock)
+	}
+	a := member.Anchor
+	stamp, err := (timeline.Binding{Anchor: a}).Stamp(r.AnchorTick)
+	if err != nil {
+		return a, err
+	}
+	if a.ID != r.Clock || stamp.NS != r.NS || stamp.Uncertainty != r.Uncertainty {
+		return a, fmt.Errorf("calibration member origin disagrees with reading")
+	}
+	if cs.Generation == 0 || cs.GroupID == 0 {
+		return a, fmt.Errorf("calibration provenance is incomplete")
+	}
+	return a, nil
 }
 
 func (s *Source) confirmParts(ctx context.Context, stream uint32, targets []*tracedPart) error {

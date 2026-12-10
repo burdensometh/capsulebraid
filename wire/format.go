@@ -153,10 +153,15 @@ const (
 	Catalog RecordKind = 1
 	Control RecordKind = 2
 	Data    RecordKind = 3
+	// CalibrationRecord is an optional control-style record that carries
+	// atomic calibration-group items. Volumes written by this implementation
+	// embed calibration groups inside ordinary Control records; accepting
+	// kind 4 also covers fixtures that declare the record kind explicitly.
+	CalibrationRecord RecordKind = 4
 )
 
 func (k RecordKind) Valid() bool {
-	return k >= Catalog && k <= Data
+	return k >= Catalog && k <= CalibrationRecord
 }
 
 func (k RecordKind) String() string {
@@ -167,6 +172,8 @@ func (k RecordKind) String() string {
 		return "control"
 	case Data:
 		return "data"
+	case CalibrationRecord:
+		return "calibration"
 	default:
 		return "unknown"
 	}

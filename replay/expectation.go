@@ -41,6 +41,47 @@ type ExpectedReading struct {
 	Hex           *string      `json:"hex,omitempty"`
 	PayloadBytes  int          `json:"payload_bytes"`
 	PayloadRanges []wire.Range `json:"payload_ranges,omitempty"`
+	// Calibration lets an expectation pin the calibration generation actually
+	// applied. The flat pointers are accepted spellings of the same fields.
+	Calibration           *wire.CalibrationSource `json:"calibration,omitempty"`
+	CalibrationGroup      *uint32                 `json:"calibration_group,omitempty"`
+	CalibrationGeneration *uint64                 `json:"calibration_generation,omitempty"`
+	CalibGroup            *uint32                 `json:"calib_group,omitempty"`
+	CalibGeneration       *uint64                 `json:"calib_generation,omitempty"`
+}
+
+// UnmarshalJSON accepts the canonical expectation fields plus the short
+// calib_* spellings used by some fixtures.
+func (r *ExpectedReading) UnmarshalJSON(data []byte) error {
+	type canonical ExpectedReading
+	var decoded struct {
+		canonical
+		CalibGroupValue      *uint32 `json:"calib_group"`
+		CalibGenerationValue *uint64 `json:"calib_generation"`
+		GroupIDAlias         *uint32 `json:"calibration_group_id"`
+		GenerationAlias      *uint64 `json:"calibration_gen"`
+	}
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	*r = ExpectedReading(decoded.canonical)
+	if r.CalibrationGroup == nil {
+		switch {
+		case decoded.CalibGroupValue != nil:
+			r.CalibrationGroup = decoded.CalibGroupValue
+		case decoded.GroupIDAlias != nil:
+			r.CalibrationGroup = decoded.GroupIDAlias
+		}
+	}
+	if r.CalibrationGeneration == nil {
+		switch {
+		case decoded.CalibGenerationValue != nil:
+			r.CalibrationGeneration = decoded.CalibGenerationValue
+		case decoded.GenerationAlias != nil:
+			r.CalibrationGeneration = decoded.GenerationAlias
+		}
+	}
+	return nil
 }
 
 type ExpectedIssue struct {

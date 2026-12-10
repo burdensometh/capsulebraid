@@ -158,8 +158,44 @@ func (a *auditor) reading(r wire.Reading) {
 	if !slices.Equal(e.Groups, r.Groups) {
 		a.diff(Difference{"reading", n + 1, "groups", fmt.Sprint(e.Groups), fmt.Sprint(r.Groups)})
 	}
+	a.calibration(n+1, e, r)
 	a.value(n+1, e, r)
 	a.position(n+1, e, r)
+}
+
+// calibration compares the applied calibration-generation provenance when the
+// expectation pins it. A reading resolved through a legacy per-clock control
+// has no calibration source and all projections are zero.
+func (a *auditor) calibration(n int, e ExpectedReading, r wire.Reading) {
+	if e.Calibration != nil {
+		want := e.Calibration
+		got := r.Calibration
+		var gotGroup, gotGeneration uint64
+		var gotChannel uint16
+		var gotClock uint32
+		if got != nil {
+			gotGroup = uint64(got.GroupID)
+			gotGeneration = got.Generation
+			gotChannel = got.Channel
+			gotClock = got.Clock
+		}
+		a.check("reading", n, "calibration.group_id", fmt.Sprint(want.GroupID), fmt.Sprint(uint32(gotGroup)))
+		a.check("reading", n, "calibration.generation", fmt.Sprint(want.Generation), fmt.Sprint(gotGeneration))
+		a.check("reading", n, "calibration.channel", fmt.Sprint(want.Channel), fmt.Sprint(gotChannel))
+		a.check("reading", n, "calibration.clock", fmt.Sprint(want.Clock), fmt.Sprint(gotClock))
+	}
+	if e.CalibrationGroup != nil {
+		a.compare("reading", n, "calibration_group", *e.CalibrationGroup, r.CalibrationGroup)
+	}
+	if e.CalibrationGeneration != nil {
+		a.compare("reading", n, "calibration_generation", *e.CalibrationGeneration, r.CalibrationGeneration)
+	}
+	if e.CalibGroup != nil && e.CalibrationGroup == nil {
+		a.compare("reading", n, "calib_group", *e.CalibGroup, r.CalibGroup)
+	}
+	if e.CalibGeneration != nil && e.CalibrationGeneration == nil {
+		a.compare("reading", n, "calib_generation", *e.CalibGeneration, r.CalibGeneration)
+	}
 }
 
 func (a *auditor) value(n int, e ExpectedReading, r wire.Reading) {

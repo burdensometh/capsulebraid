@@ -40,7 +40,10 @@ func (c *compiler) compile(s Stream, number int) ([]byte, wire.RecordKind, error
 		switch r.Kind {
 		case "control":
 			kind = wire.Control
-			body, err = c.control(s.ID, r)
+			body, err = c.control(s.ID, s.Device.Channels, r)
+		case "calibration", "calibrate", "calib":
+			kind = wire.CalibrationRecord
+			body, err = c.calibrationRecord(s.ID, s.Device.Channels, r)
 		case "data":
 			kind = wire.Data
 			body, err = c.data(s, r)
@@ -65,33 +68,129 @@ func (c *compiler) catalog(d wire.Declaration) ([]byte, error) {
 	return c.append(nil, wire.Declare, 0, body)
 }
 
-func (c *compiler) control(stream uint32, r Record) ([]byte, error) {
-	if len(r.Anchors) == 0 || len(r.Items) != 0 {
-		return nil, fmt.Errorf("control record needs anchors")
+func (c *compiler) control(stream uint32, channels uint16, r Record) ([]byte, error) {
+	var result []byte
+	if len(r.Anchors) > 0 {
+		// Legacy clock-by-clock control update: one Clock item per anchor,
+		// committed as one persistent book transaction. This path and its
+		// byte layout are unchanged for old manifests.
+		tx := c.clocks.Begin(stream)
+		for _, a := range r.Anchors {
+			if err := c.ctx.Err(); err != nil {
+				return nil, err
+			}
+			if err := c.items.Take(); err != nil {
+				return nil, err
+			}
+			body, err := a.Encode()
+			if err != nil {
+				return nil, err
+			}
+			if err := tx.Set(a, wire.Origin{}); err != nil {
+				return nil, err
+			}
+			result, err = c.append(result, wire.Clock, 0, body)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if err := tx.Commit(); err != nil {
+			return nil, err
+		}
+	}
+
+	groups := append([]CalibrationGroup(nil), r.CalibrationGroups...)
+	groups = append(groups, r.Calibrations...)
+	for _, node := range r.Items {
+		group := node.CalibrationNode()
+		if group == nil {
+			return nil, fmt.Errorf("control record accepts clock anchors and calibration groups only")
+		}
+		groups = append(groups, *group)
+	}
+	encoded, err := c.appendCalibrationGroups(channels, groups)
+	if err != nil {
+		return nil, err
+	}
+	result = append(result, encoded...)
+	// Register the member anchors in the compiler's validation clock book so
+	// later data records may reference the pair's clock IDs. This book is
+	// compile-only; the decoder rebuilds calibration state from the wire.
+	if err := c.registerCalibrationClocks(stream, groups); err != nil {
+		return nil, err
+	}
+
+	if len(r.Anchors) == 0 && len(groups) == 0 {
+		return nil, fmt.Errorf("control record needs anchors or calibration groups")
+	}
+	return result, nil
+}
+
+// calibrationRecord compiles a record whose sole purpose is one or more
+// atomic calibration groups. It is emitted with the calibration record kind
+// so the existing fragment/control pipeline carries it.
+func (c *compiler) calibrationRecord(stream uint32, channels uint16, r Record) ([]byte, error) {
+	groups := append([]CalibrationGroup(nil), r.CalibrationGroups...)
+	groups = append(groups, r.Calibrations...)
+	for _, node := range r.Items {
+		group := node.CalibrationNode()
+		if group == nil {
+			return nil, fmt.Errorf("calibration record accepts calibration groups only")
+		}
+		groups = append(groups, *group)
+	}
+	if len(groups) == 0 {
+		return nil, fmt.Errorf("calibration record needs at least one calibration group")
+	}
+	body, err := c.appendCalibrationGroups(channels, groups)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.registerCalibrationClocks(stream, groups); err != nil {
+		return nil, err
+	}
+	return body, nil
+}
+
+// registerCalibrationClocks installs group member anchors into the
+// compiler's per-stream validation book as ordinary root clock bindings.
+func (c *compiler) registerCalibrationClocks(stream uint32, groups []CalibrationGroup) error {
+	if len(groups) == 0 {
+		return nil
 	}
 	tx := c.clocks.Begin(stream)
+	for _, group := range groups {
+		for _, member := range group.Members {
+			anchor, err := member.AnchorValue()
+			if err != nil {
+				return err
+			}
+			if err := tx.Set(anchor, wire.Origin{}); err != nil {
+				return err
+			}
+		}
+	}
+	return tx.Commit()
+}
+
+func (c *compiler) appendCalibrationGroups(channels uint16, groups []CalibrationGroup) ([]byte, error) {
 	var result []byte
-	for _, a := range r.Anchors {
+	for _, group := range groups {
 		if err := c.ctx.Err(); err != nil {
 			return nil, err
 		}
 		if err := c.items.Take(); err != nil {
 			return nil, err
 		}
-		body, err := a.Encode()
+		body, err := c.calibrationGroupBody(channels, group)
 		if err != nil {
 			return nil, err
 		}
-		if err := tx.Set(a, wire.Origin{}); err != nil {
-			return nil, err
-		}
-		result, err = c.append(result, wire.Clock, 0, body)
+		encoded, err := c.append(result, wire.Calibration, 0, body)
 		if err != nil {
 			return nil, err
 		}
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, err
+		result = encoded
 	}
 	return result, nil
 }

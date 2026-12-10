@@ -27,6 +27,9 @@ func (c *compiler) node(local *compileScope, channels uint16, n Node, depth int)
 	case n.Group != nil:
 		kind = wire.Group
 		body, err = c.group(local, channels, *n.Group, depth)
+	case n.CalibrationNode() != nil:
+		kind = wire.Calibration
+		body, err = c.calibrationGroupBody(channels, *n.CalibrationNode())
 	case n.Marker != nil:
 		kind = wire.Marker
 		body = []byte(*n.Marker)

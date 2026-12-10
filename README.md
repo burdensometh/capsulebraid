@@ -33,10 +33,14 @@ Commands accept flags before the input path. Use `braid <command> -h` for option
 
 `testdata/bench-v1.json` describes two interleaved instrument streams. It places a nested waveform across physical blocks, uses both inherited and local clocks, and updates the first device's root clock later in the file. `testdata/bench-expected.json` contains its expected reading order, timestamp normalization, values and physical waveform payload ranges.
 
+`testdata/cb05-calibration.json` describes a two-channel instrument whose simultaneous pair calibrations are declared as atomic calibration groups (item type 7 inside control records). Group 101 serves both channels through the first pair of anchors; a complete replacement group 103 then takes effect for both channels at once. `testdata/cb05-calibration-expected.json` pins the normalized times and the `calibration_group` / `calibration_generation` provenance of the two applied generations. If one member of a group is bad, the whole group is rejected with a `calibration_member_invalid` issue at the bad member's location and both channels keep using the previous verified group; old per-clock control volumes keep their clock-by-clock semantics and their scoped local errors.
+
 ```sh
 go test -count=1 ./...
 go build -o /tmp/braid ./cmd/braid
 sh scripts/smoke.sh /tmp/braid
 ```
+
+The CB05 contract is additionally exercised by `calibrationcheck/calibration_test.go`, which builds real files, corrupts one group member both logically (with recomputed CRCs) and physically (stale CRCs), and checks fallback, atomic replacement, generation provenance, replay readback and trace verification.
 
 The fixed byte contract is documented in [FORMAT.md](FORMAT.md). The integration tests emit real files to isolated temporary directories and reopen them through the production packages.

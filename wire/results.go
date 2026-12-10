@@ -29,6 +29,23 @@ type Origin struct {
 	Item   Location `json:"item"`
 }
 
+// CalibrationSource identifies the atomic calibration-group generation that
+// actually supplied a reading's time scale. When a group is rejected because
+// one member is bad, readings on both channels keep pointing at the previous
+// committed group; after a complete group commits, later readings point at
+// the new generation. Playback can therefore tell the two applied
+// calibration generations apart.
+type CalibrationSource struct {
+	GroupID    uint32   `json:"group_id"`
+	Generation uint64   `json:"generation"`
+	Channel    uint16   `json:"channel"`
+	Clock      uint32   `json:"clock"`
+	Record     uint64   `json:"record"`
+	Origin     Origin   `json:"origin"`
+	Member     Location `json:"member"`
+	Anchor     Location `json:"anchor"`
+}
+
 type Reading struct {
 	Device       uint64   `json:"device"`
 	Stream       uint32   `json:"stream"`
@@ -52,6 +69,31 @@ type Reading struct {
 	AnchorTick   int64    `json:"anchor_tick"`
 	BandOrigin   Origin   `json:"band_origin"`
 	Payload      Location `json:"payload"`
+	// Calibration is set when the normalized time came from a committed
+	// calibration-group member rather than a legacy per-clock control.
+	Calibration *CalibrationSource `json:"calibration,omitempty"`
+	// Flat projections of Calibration for callers and expectation files.
+	CalibrationGroup      uint32 `json:"calibration_group,omitempty"`
+	CalibrationGeneration uint64 `json:"calibration_generation,omitempty"`
+	CalibGroup            uint32 `json:"calib_group,omitempty"`
+	CalibGeneration       uint64 `json:"calib_generation,omitempty"`
+}
+
+// SetCalibration records the applied calibration-group generation and keeps
+// the flat projection fields in sync with the structured provenance.
+func (r *Reading) SetCalibration(source *CalibrationSource) {
+	r.Calibration = source
+	if source == nil {
+		r.CalibrationGroup = 0
+		r.CalibrationGeneration = 0
+		r.CalibGroup = 0
+		r.CalibGeneration = 0
+		return
+	}
+	r.CalibrationGroup = source.GroupID
+	r.CalibrationGeneration = source.Generation
+	r.CalibGroup = source.GroupID
+	r.CalibGeneration = source.Generation
 }
 
 func (r *Reading) SetValue(v Value) {

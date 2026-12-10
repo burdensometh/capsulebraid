@@ -1,0 +1,155 @@
+{
+  "source": "cb05ca1b05ca1b05ca1b05ca1b050001",
+  "created_ns": 5000,
+  "block_bytes": 4096,
+  "quantum": 2048,
+  "lanes": 1,
+  "streams": [
+    {
+      "id": 1,
+      "device": {
+        "device": 51,
+        "channels": 2,
+        "label": "paircal"
+      },
+      "records": [
+        {
+          "kind": "control",
+          "calibration_groups": [
+            {
+              "id": 101,
+              "members": [
+                {
+                  "channel": 1,
+                  "clock": {
+                    "id": 11,
+                    "tick": 0,
+                    "ns": 1000,
+                    "numerator": 2,
+                    "denominator": 1,
+                    "uncertainty_ns": 1
+                  }
+                },
+                {
+                  "channel": 2,
+                  "clock": {
+                    "id": 12,
+                    "tick": 0,
+                    "ns": 2000,
+                    "numerator": 4,
+                    "denominator": 1,
+                    "uncertainty_ns": 2
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "data",
+          "items": [
+            {
+              "sideband": {
+                "channel": 1,
+                "encoding": 1,
+                "revision": 1,
+                "unit": "kPa"
+              }
+            },
+            {
+              "sideband": {
+                "channel": 2,
+                "encoding": 1,
+                "revision": 1,
+                "unit": "V"
+              }
+            },
+            {
+              "sample": {
+                "channel": 1,
+                "clock": 11,
+                "tick": 5,
+                "signed": 100
+              }
+            },
+            {
+              "sample": {
+                "channel": 2,
+                "clock": 12,
+                "tick": 3,
+                "signed": 200
+              }
+            }
+          ]
+        },
+        {
+          "kind": "control",
+          "calibration_groups": [
+            {
+              "id": 103,
+              "members": [
+                {
+                  "channel": 1,
+                  "clock": {
+                    "id": 31,
+                    "tick": 0,
+                    "ns": 5000,
+                    "numerator": 1,
+                    "denominator": 1
+                  }
+                },
+                {
+                  "channel": 2,
+                  "clock": {
+                    "id": 32,
+                    "tick": 0,
+                    "ns": 9000,
+                    "numerator": 2,
+                    "denominator": 1
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "data",
+          "items": [
+            {
+              "sideband": {
+                "channel": 1,
+                "encoding": 1,
+                "revision": 1,
+                "unit": "kPa"
+              }
+            },
+            {
+              "sideband": {
+                "channel": 2,
+                "encoding": 1,
+                "revision": 1,
+                "unit": "V"
+              }
+            },
+            {
+              "sample": {
+                "channel": 1,
+                "clock": 31,
+                "tick": 2,
+                "signed": 101
+              }
+            },
+            {
+              "sample": {
+                "channel": 2,
+                "clock": 32,
+                "tick": 10,
+                "signed": 201
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -35,6 +35,10 @@ type Record struct {
 	Kind    string        `json:"kind"`
 	Anchors []wire.Anchor `json:"anchors,omitempty"`
 	Items   []Node        `json:"items,omitempty"`
+	// CalibrationGroups declares atomic channel-pair calibration groups in a
+	// control (or calibration) record. Calibrations is an accepted alias.
+	CalibrationGroups []CalibrationGroup `json:"calibration_groups,omitempty"`
+	Calibrations      []CalibrationGroup `json:"calibrations,omitempty"`
 }
 
 type Node struct {
@@ -44,6 +48,25 @@ type Node struct {
 	Group     *Group       `json:"group,omitempty"`
 	Marker    *string      `json:"marker,omitempty"`
 	Extension *Extension   `json:"extension,omitempty"`
+	// CalibrationGroup is the canonical node spelling of an atomic
+	// calibration group inside a control record. Calibration and CalibGroup
+	// are accepted aliases for fixtures and callers.
+	CalibrationGroup *CalibrationGroup `json:"calibration_group,omitempty"`
+	Calibration      *CalibrationGroup `json:"calibration,omitempty"`
+	CalibGroup       *CalibrationGroup `json:"calib_group,omitempty"`
+}
+
+// CalibrationNode returns the calibration group carried by this node under
+// any of its accepted spellings, or nil.
+func (n Node) CalibrationNode() *CalibrationGroup {
+	switch {
+	case n.CalibrationGroup != nil:
+		return n.CalibrationGroup
+	case n.Calibration != nil:
+		return n.Calibration
+	default:
+		return n.CalibGroup
+	}
 }
 
 type Group struct {
@@ -165,6 +188,7 @@ func (n Node) single() bool {
 	for _, exists := range []bool{
 		n.Anchor != nil, n.Band != nil, n.Sample != nil,
 		n.Group != nil, n.Marker != nil, n.Extension != nil,
+		n.CalibrationNode() != nil,
 	} {
 		if exists {
 			count++

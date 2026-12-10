@@ -28,6 +28,7 @@ type processor struct {
 func (s *state) data(owner *stream, a *assembly) error {
 	p := processor{state: s, device: owner.decl, record: a}
 	root := &scope{clock: s.clocks.Scope(a.stream, s.limits.Clocks)}
+	root.clock.SetCalibration(s.calibrations, a.stream)
 	defer root.clock.Close()
 	return p.walk(root, 0, a.total)
 }
@@ -87,6 +88,8 @@ func (p processor) visit(local *scope, item wire.Item) error {
 		return p.reading(local, item)
 	case wire.Group:
 		return p.group(local, item)
+	case wire.Calibration:
+		return p.state.applyCalibration(p.record, item, p.device)
 	case wire.Marker:
 		return p.marker(local, item)
 	default:
@@ -204,6 +207,18 @@ func (p processor) reading(local *scope, item wire.Item) error {
 		ClockOrigin: stamp.Binding.At, AnchorTick: stamp.Tick, BandOrigin: b.at,
 		Item:    a.layout.Position(item.Start, item.Length()),
 		Payload: a.layout.Position(item.BodyStart()+16, len(v.Raw)),
+	}
+	if ref := stamp.Calibration; ref != nil {
+		r.SetCalibration(&wire.CalibrationSource{
+			GroupID:    ref.GroupID,
+			Generation: ref.Generation,
+			Channel:    ref.Channel,
+			Clock:      ref.Clock,
+			Record:     ref.Record,
+			Origin:     ref.Origin,
+			Member:     ref.Member,
+			Anchor:     ref.Anchor,
+		})
 	}
 	r.SetValue(v)
 	return s.handler.OnReading(r)
