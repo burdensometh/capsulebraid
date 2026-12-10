@@ -55,6 +55,7 @@ type stream struct {
 	decl      wire.Declaration
 	current   *assembly
 	discarded uint64
+	bounded   *boundedRecord
 }
 
 type assembly struct {

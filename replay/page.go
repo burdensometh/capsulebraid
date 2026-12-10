@@ -77,10 +77,10 @@ func (s *Source) Replay(ctx context.Context, options Options) (Page, error) {
 			return Page{}, err
 		}
 	}
-	p.page.Statistics, err = decode.Run(ctx, s.capture, decode.Handler{
+	p.page.Statistics, err = decode.RunBounded(ctx, s.capture, decode.Handler{
 		OnReading: p.reading,
 		OnIssue:   p.issue,
-	})
+	}, decode.BoundedOptions{Keep: p.page.Filter.matches})
 	if err != nil {
 		return Page{}, err
 	}
