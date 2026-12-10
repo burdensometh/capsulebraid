@@ -19,6 +19,7 @@ type Statistics struct {
 	Bytes           int64              `json:"bytes"`
 	Records         uint64             `json:"records"`
 	Blocks          uint32             `json:"blocks"`
+	MirrorPairs     int                `json:"mirror_pairs,omitempty"`
 	Fragments       int                `json:"fragments"`
 	Items           int                `json:"items"`
 	Samples         int                `json:"samples"`
@@ -28,14 +29,16 @@ type Statistics struct {
 }
 
 type blockWriter struct {
-	ctx    context.Context
-	dst    io.Writer
-	digest hash.Hash
-	header wire.FileHeader
-	buf    []byte
-	count  uint32
-	limits wire.Limits
-	stats  Statistics
+	ctx           context.Context
+	dst           io.Writer
+	digest        hash.Hash
+	header        wire.FileHeader
+	buf           []byte
+	count         uint32
+	limits        wire.Limits
+	stats         Statistics
+	mirror        bool
+	logicalBlocks uint32
 }
 
 type cursor struct {
@@ -70,7 +73,8 @@ func Write(ctx context.Context, dst io.Writer, manifest Manifest, limits wire.Li
 	}
 	w := &blockWriter{
 		ctx: ctx, dst: dst, header: h, limits: limits, digest: sha256.New(),
-		buf: make([]byte, 0, int(h.BlockBytes)),
+		buf:    make([]byte, 0, int(h.BlockBytes)),
+		mirror: m.Mirror,
 	}
 	s := &schedule{
 		writer: w, manifest: m, compiler: newCompiler(ctx, limits),
@@ -198,30 +202,63 @@ func (w *blockWriter) flush() error {
 	if w.count == 0 {
 		return nil
 	}
-	if int64(w.stats.Blocks) >= int64(w.limits.Blocks) || w.stats.Blocks == math.MaxUint32 {
-		return wire.FormatError(wire.ResourceLimit, "capture exceeds physical block budget")
+	if w.logicalBlocks == math.MaxUint32 {
+		return wire.FormatError(wire.ResourceLimit, "capture exceeds physical block sequence space")
 	}
-	h := wire.BlockHeader{
-		Sequence:   w.stats.Blocks + 1,
+	sequence := w.logicalBlocks + 1
+	payloadCRC := wire.Checksum(w.buf)
+	// The primary copy carries mirror role zero when mirroring is enabled; the
+	// secondary copy repeats the identical payload with role one and the same
+	// sequence number. Both headers are independently checksummed.
+	primary := wire.BlockHeader{
+		Sequence:   sequence,
 		Bytes:      uint32(len(w.buf)),
 		Count:      w.count,
-		PayloadCRC: wire.Checksum(w.buf),
+		PayloadCRC: payloadCRC,
 	}
-	b, err := h.Encode(w.header.BlockBytes)
+	if w.mirror {
+		primary.Mirror = &wire.MirrorInfo{Copy: wire.MirrorCopyPrimary}
+	}
+	header, err := primary.Encode(w.header.BlockBytes)
 	if err != nil {
 		return err
 	}
-	if int64(len(b)+len(w.buf)) > w.limits.InputBytes-w.stats.Bytes {
-		return wire.FormatError(wire.ResourceLimit, "capture exceeds file byte budget")
-	}
-	if err := w.write(b); err != nil {
+	if err := w.writeBlock(header, w.buf); err != nil {
 		return err
 	}
-	if err := w.write(w.buf); err != nil {
-		return err
+	if w.mirror {
+		secondary := primary
+		secondary.Mirror = &wire.MirrorInfo{Copy: wire.MirrorCopySecondary}
+		secondHeader, err := secondary.Encode(w.header.BlockBytes)
+		if err != nil {
+			return err
+		}
+		if err := w.writeBlock(secondHeader, w.buf); err != nil {
+			return err
+		}
+		w.stats.MirrorPairs++
 	}
 	w.buf = w.buf[:0]
 	w.count = 0
+	w.logicalBlocks++
+	return nil
+}
+
+// writeBlock emits one physical block (header followed by its payload) and
+// accounts for the physical block budget and file byte budget.
+func (w *blockWriter) writeBlock(header, payload []byte) error {
+	if int64(w.stats.Blocks) >= int64(w.limits.Blocks) || w.stats.Blocks == math.MaxUint32 {
+		return wire.FormatError(wire.ResourceLimit, "capture exceeds physical block budget")
+	}
+	if int64(len(header)+len(payload)) > w.limits.InputBytes-w.stats.Bytes {
+		return wire.FormatError(wire.ResourceLimit, "capture exceeds file byte budget")
+	}
+	if err := w.write(header); err != nil {
+		return err
+	}
+	if err := w.write(payload); err != nil {
+		return err
+	}
 	w.stats.Blocks++
 	return nil
 }

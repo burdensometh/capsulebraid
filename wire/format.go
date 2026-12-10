@@ -97,6 +97,7 @@ type BlockHeader struct {
 	Bytes      uint32
 	Count      uint32
 	PayloadCRC uint32
+	Mirror     *MirrorInfo
 }
 
 func (h BlockHeader) Validate(capacity uint32) error {
@@ -108,6 +109,9 @@ func (h BlockHeader) Validate(capacity uint32) error {
 	}
 	if h.Count == 0 || h.Count > h.Bytes/(FragmentHeaderSize+1) {
 		return FormatError(BlockHeaderInvalid, "impossible fragment count")
+	}
+	if h.Mirror != nil && !h.Mirror.Valid() {
+		return FormatError(BlockHeaderInvalid, "invalid mirror copy index")
 	}
 	return nil
 }
@@ -122,6 +126,9 @@ func (h BlockHeader) Encode(capacity uint32) ([]byte, error) {
 	le.PutUint32(b[8:], h.Bytes)
 	le.PutUint32(b[12:], h.Count)
 	le.PutUint32(b[16:], h.PayloadCRC)
+	if h.Mirror != nil {
+		h.Mirror.Encode(b)
+	}
 	le.PutUint32(b[28:], Checksum(b[:28]))
 	return b, nil
 }
@@ -137,7 +144,12 @@ func ParseBlockHeader(b []byte, capacity uint32) (BlockHeader, error) {
 	if Checksum(b[:28]) != le.Uint32(b[28:]) {
 		return h, FormatError(BlockHeaderInvalid, "block header checksum mismatch")
 	}
-	if le.Uint64(b[20:]) != 0 {
+	if mirror, marked := ParseMirror(b); marked {
+		if mirror.Copy > MirrorCopySecondary || b[25] != 0 || le.Uint16(b[26:28]) != 0 {
+			return h, FormatError(BlockHeaderInvalid, "invalid mirror descriptor reserved data")
+		}
+		h.Mirror = &mirror
+	} else if le.Uint64(b[20:]) != 0 {
 		return h, FormatError(BlockHeaderInvalid, "nonzero block reserved data")
 	}
 	h.Sequence = le.Uint32(b[4:])

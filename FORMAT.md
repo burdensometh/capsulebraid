@@ -17,7 +17,19 @@ Lengths are byte counts and intervals are half-open. Multibyte integers use litt
 
 ## Block header (32 bytes)
 
-The byte fields are magic CBLK (offset 0), block sequence (4), payload bytes (8), fragment count (12), payload CRC (16), eight reserved zero bytes (20), and header CRC over bytes 0–27 (28). The declared payload follows immediately. The next block follows its predecessor's actual payload. A block CRC failure triggers per-fragment verification. A corrupt or impossible block header triggers bounded scanning for the next complete credible block. Sequence gaps and unowned byte gaps invalidate open records and trusted roots.
+The byte fields are magic CBLK (offset 0), block sequence (4), payload bytes (8), fragment count (12), payload CRC (16), an eight-byte reserved region (20), and header CRC over bytes 0–27 (28). The declared payload follows immediately. The next block follows its predecessor's actual payload. A block CRC failure triggers per-fragment verification. A corrupt or impossible block header triggers bounded scanning for the next complete credible block. Sequence gaps and unowned byte gaps invalidate open records and trusted roots.
+
+The reserved region is zero in ordinary volumes. A mirror-enabled capture marks a block as one copy of an explicit mirror pair with the following descriptor at offsets 20–27: bytes 20–23 hold the marker `MRR1` (`0x4d 0x52 0x52 0x31`), byte 24 is the copy index (0 for the first written copy, 1 for the second), byte 25 is reserved zero, and bytes 26–27 are reserved zero. Both copies of one logical block carry the same block sequence number, the same declared payload length and fragment count, and the same payload CRC; their payload bytes are identical when the capture is written. The block header CRC covers the descriptor. A header whose reserved bytes are neither the mirror marker nor all zero is invalid.
+
+## Mirror blocks
+
+A capture requested with the manifest `mirror` field (or the `pack -mirror` flag) writes every logical block twice, back to back, as the marked pair described above. Mirror reconciliation is local to a pair and never changes the sequence stream seen by later blocks:
+
+- A marked copy whose block payload CRC fails is damaged; the block checksum issue names its payload range and the copy is not used when its mate is trusted.
+- When exactly one copy passes its block checksum, that unique trusted copy supplies the block's fragments, whether it is the first or the second physical copy. The delivered locations point into the copy actually used.
+- When both copies pass their block checksum and their payloads are byte-identical, the pair is delivered once, from the first arriving copy.
+- When both copies pass their block checksum but their payloads differ, the pair is a mirror conflict: one `mirror_conflict` issue is emitted with impact `record`, anchoring the first copy's physical range and carrying both physical ranges in `mirror.copies` and `location.parts`. Neither copy's fragments are delivered, so records that depend on that block are rejected (a cross-block record loses a fragment and is reported incomplete; a record contained in the block is absent). Blocks after the pair keep their sequence and remain readable.
+- Marking is required for mirror treatment. An unmarked block that repeats a sequence number (for example a duplicate appended to an old volume) follows the legacy repeat rule: a `block_sequence` issue, the whole duplicate skipped as a gap, and no deduplication or conflict reporting.
 
 ## Fragment header (40 bytes)
 

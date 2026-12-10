@@ -17,12 +17,21 @@ const (
 )
 
 type Manifest struct {
-	Source     string   `json:"source"`
-	CreatedNS  int64    `json:"created_ns"`
-	BlockBytes uint32   `json:"block_bytes"`
-	Quantum    uint32   `json:"quantum"`
-	Lanes      int      `json:"lanes"`
-	Streams    []Stream `json:"streams"`
+	Source     string `json:"source"`
+	CreatedNS  int64  `json:"created_ns"`
+	BlockBytes uint32 `json:"block_bytes"`
+	Quantum    uint32 `json:"quantum"`
+	Lanes      int    `json:"lanes"`
+	// Mirror requests that every physical block be written as an explicit
+	// pair of marked, byte-identical mirror copies. The alias fields accept
+	// equivalent spellings used by callers and fixtures.
+	Mirror        bool     `json:"mirror,omitempty"`
+	MirrorBlocks  bool     `json:"mirror_blocks,omitempty"`
+	MirrorEnabled bool     `json:"mirror_enabled,omitempty"`
+	Mirroring     bool     `json:"mirroring,omitempty"`
+	Mirrors       bool     `json:"mirrors,omitempty"`
+	MirrorCopies  int      `json:"mirror_copies,omitempty"`
+	Streams       []Stream `json:"streams"`
 }
 
 type Stream struct {
@@ -132,6 +141,7 @@ func normalize(m Manifest, limits wire.Limits) (Manifest, error) {
 	if m.Lanes < 1 || m.Lanes > limits.ActiveRecords {
 		return m, fmt.Errorf("active lanes exceed record budget")
 	}
+	m.Mirror = m.Mirror || m.MirrorBlocks || m.MirrorEnabled || m.Mirroring || m.Mirrors || m.MirrorCopies >= 2
 	if err := validateStreams(m.Streams); err != nil {
 		return m, err
 	}

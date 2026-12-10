@@ -42,8 +42,18 @@ func (s *scanner) walk(ctx context.Context) error {
 		}
 		s.next = at + wire.BlockHeaderSize + int64(h.Bytes)
 		s.stats.End = at
-		if err := s.consumeBlock(ctx, at, h); err != nil {
+		// Resolve any mirror group whose mate never appeared before this block.
+		if err := s.mirrors.boundary(ctx, h.Sequence); err != nil {
 			return err
+		}
+		if h.Mirror != nil {
+			if err := s.consumeMirrorBlock(ctx, at, h); err != nil {
+				return err
+			}
+		} else {
+			if err := s.consumeBlock(ctx, at, h); err != nil {
+				return err
+			}
 		}
 		if s.stats.Stopped {
 			return nil
@@ -147,24 +157,35 @@ func (s *scanner) search(ctx context.Context, from, to int64) (int64, error) {
 	return -1, nil
 }
 
-func (s *scanner) consumeBlock(ctx context.Context, at int64, h wire.BlockHeader) error {
-	physical := wire.Range{Start: at, Size: wire.BlockHeaderSize + int64(h.Bytes)}
+// checkSequence applies the legacy sequence ordering rules. It returns skip=true
+// for a repeated/backwards block whose contents must not be consumed. Mirror
+// groups call it exactly once per reconciled group with the chosen representative.
+func (s *scanner) checkSequence(h wire.BlockHeader, physical wire.Range) (bool, error) {
 	if h.Sequence <= s.seq {
 		if err := s.sequenceIssue(h, physical, "block sequence repeats or moves backwards"); err != nil {
-			return err
+			return false, err
 		}
-		return s.gap(physical)
+		return true, s.gap(physical)
 	}
 	if h.Sequence-s.seq > 1 {
-		point := wire.Range{Start: at}
+		point := wire.Range{Start: physical.Start}
 		if err := s.sequenceIssue(h, point, fmt.Sprintf("expected block %d", s.seq+1)); err != nil {
-			return err
+			return false, err
 		}
 		if err := s.gap(point); err != nil {
-			return err
+			return false, err
 		}
 	}
 	s.seq = h.Sequence
+	return false, nil
+}
+
+func (s *scanner) consumeBlock(ctx context.Context, at int64, h wire.BlockHeader) error {
+	physical := wire.Range{Start: at, Size: wire.BlockHeaderSize + int64(h.Bytes)}
+	skip, err := s.checkSequence(h, physical)
+	if err != nil || skip {
+		return err
+	}
 	payloadAt := wire.Range{Start: at + wire.BlockHeaderSize, Size: int64(h.Bytes)}
 	payload := make([]byte, int(h.Bytes))
 	if err := s.read(payload, payloadAt.Start); err != nil {
@@ -174,22 +195,49 @@ func (s *scanner) consumeBlock(ctx context.Context, at int64, h wire.BlockHeader
 		Sequence: h.Sequence, Physical: physical, Payload: payloadAt,
 		DeclaredFragments: h.Count, ChecksumOK: wire.Checksum(payload) == h.PayloadCRC,
 	}
+	if err := s.observeBlock(b, payload); err != nil {
+		return err
+	}
+	return s.readFragments(ctx, b, payload)
+}
+
+// consumeMirrorBlock reads and observes one marked mirror copy, then hands it to
+// the reconciliation hub. Fragment delivery waits for the pair decision.
+func (s *scanner) consumeMirrorBlock(ctx context.Context, at int64, h wire.BlockHeader) error {
+	physical := wire.Range{Start: at, Size: wire.BlockHeaderSize + int64(h.Bytes)}
+	payloadAt := wire.Range{Start: at + wire.BlockHeaderSize, Size: int64(h.Bytes)}
+	payload := make([]byte, int(h.Bytes))
+	if err := s.read(payload, payloadAt.Start); err != nil {
+		return err
+	}
+	b := Block{
+		Sequence: h.Sequence, Physical: physical, Payload: payloadAt,
+		DeclaredFragments: h.Count, ChecksumOK: wire.Checksum(payload) == h.PayloadCRC,
+		Mirror: h.Mirror,
+	}
+	if err := s.observeBlock(b, payload); err != nil {
+		return err
+	}
+	return s.mirrors.add(ctx, &mirrorMember{h: h, block: b, payload: payload})
+}
+
+// observeBlock accounts for a physical block, reports its checksum failure and
+// delivers the OnBlock callback for every physical copy (survey shows both).
+func (s *scanner) observeBlock(b Block, payload []byte) error {
 	s.stats.Blocks++
 	if !b.ChecksumOK {
 		s.stats.DamagedBlocks++
 		if err := s.issues.Emit(wire.Issue{
 			Code: wire.BlockChecksum, Detail: "block payload checksum mismatch; checking fragments individually",
-			Impact: wire.Notice, Range: payloadAt, Block: h.Sequence,
+			Impact: wire.Notice, Range: b.Payload, Block: b.Sequence,
 		}); err != nil {
 			return err
 		}
 	}
 	if s.handler.OnBlock != nil {
-		if err := s.handler.OnBlock(b); err != nil {
-			return err
-		}
+		return s.handler.OnBlock(b)
 	}
-	return s.readFragments(ctx, b, payload)
+	return nil
 }
 
 func (s *scanner) sequenceIssue(h wire.BlockHeader, r wire.Range, detail string) error {

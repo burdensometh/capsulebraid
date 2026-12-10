@@ -22,6 +22,7 @@ type SurveyReport struct {
 	Statistics     Stats              `json:"statistics"`
 	Blocks         []Block            `json:"blocks"`
 	Fragments      []FragmentInfo     `json:"fragments,omitempty"`
+	Mirrors        []MirrorPair       `json:"mirrors,omitempty"`
 	Streams        []StreamSurvey     `json:"streams"`
 	Issues         []wire.Issue       `json:"issues"`
 	OmittedDetails int                `json:"omitted_details"`
@@ -75,6 +76,7 @@ func Survey(ctx context.Context, f *File, options SurveyOptions) (SurveyReport, 
 		report: SurveyReport{
 			Source:  f.Source(),
 			Blocks:  []Block{},
+			Mirrors: []MirrorPair{},
 			Issues:  []wire.Issue{},
 			Streams: []StreamSurvey{},
 		},
@@ -85,6 +87,7 @@ func Survey(ctx context.Context, f *File, options SurveyOptions) (SurveyReport, 
 		OnBlock:    s.block,
 		OnFragment: s.fragment,
 		OnIssue:    s.issue,
+		OnMirror:   s.mirror,
 	})
 	s.report.Statistics = stats
 	for _, info := range s.streams {
@@ -132,6 +135,30 @@ func (s *survey) block(b Block) error {
 	if s.selected(b.Sequence) && s.intersects(b.Physical) && s.room() {
 		s.report.Blocks = append(s.report.Blocks, b)
 	}
+	return nil
+}
+
+func (s *survey) mirror(p MirrorPair) error {
+	if !s.selected(p.Group) {
+		return nil
+	}
+	if s.options.FromByte != nil || s.options.UntilByte != nil {
+		intersects := false
+		for _, c := range p.Copies {
+			if s.intersects(c.Physical) {
+				intersects = true
+				break
+			}
+		}
+		if !intersects {
+			return nil
+		}
+	}
+	if len(s.report.Mirrors) >= s.options.DetailLimit {
+		s.report.OmittedDetails++
+		return nil
+	}
+	s.report.Mirrors = append(s.report.Mirrors, p)
 	return nil
 }
 

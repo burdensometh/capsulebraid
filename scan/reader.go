@@ -67,11 +67,12 @@ func readExactly(r io.ReaderAt, dst []byte, at int64) error {
 }
 
 type Block struct {
-	Sequence          uint32     `json:"sequence"`
-	Physical          wire.Range `json:"physical"`
-	Payload           wire.Range `json:"payload"`
-	DeclaredFragments uint32     `json:"declared_fragments"`
-	ChecksumOK        bool       `json:"checksum_ok"`
+	Sequence          uint32           `json:"sequence"`
+	Physical          wire.Range       `json:"physical"`
+	Payload           wire.Range       `json:"payload"`
+	DeclaredFragments uint32           `json:"declared_fragments"`
+	ChecksumOK        bool             `json:"checksum_ok"`
+	Mirror            *wire.MirrorInfo `json:"mirror,omitempty"`
 }
 
 type Fragment struct {
@@ -88,6 +89,9 @@ type Handler struct {
 	OnFragment func(Fragment) error
 	OnIssue    func(wire.Issue) error
 	OnGap      func(wire.Range) error
+	// OnMirror receives one reconciled mirror group whenever a marked pair is
+	// resolved (including a lone marked copy at a boundary or EOF).
+	OnMirror func(MirrorPair) error
 }
 
 type Stats struct {
@@ -115,7 +119,11 @@ func (f *File) Walk(ctx context.Context, h Handler) (Stats, error) {
 		issues: wire.IssueSink{Max: f.limits.Issues, Deliver: h.OnIssue},
 		stats:  Stats{BytesRead: wire.FileHeaderSize, End: wire.FileHeaderSize},
 	}
+	s.mirrors = newMirrorHub(s)
 	err := s.walk(ctx)
+	if err == nil && !s.stats.Stopped {
+		err = s.mirrors.flushAll(ctx)
+	}
 	s.stats.OmittedIssues = s.issues.Omitted
 	return s.stats, err
 }
@@ -129,6 +137,7 @@ type scanner struct {
 	fragments wire.Counter
 	issues    wire.IssueSink
 	stats     Stats
+	mirrors   *mirrorHub
 }
 
 func (s *scanner) read(dst []byte, at int64) error {

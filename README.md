@@ -8,6 +8,7 @@ The Go packages use the standard library. The commands operate on regular local 
 go build -o /tmp/braid ./cmd/braid
 /tmp/braid measure testdata/bench-v1.json
 /tmp/braid pack -out /tmp/bench.cb testdata/bench-v1.json
+/tmp/braid pack -mirror -out /tmp/bench-mirror.cb testdata/bench-v1.json
 /tmp/braid survey -fragments /tmp/bench.cb
 /tmp/braid decode /tmp/bench.cb
 /tmp/braid replay -rows 2 -check-locations /tmp/bench.cb
@@ -15,6 +16,8 @@ go build -o /tmp/braid ./cmd/braid
 /tmp/braid trace -stream 1 -record 3 -logical 150 /tmp/bench.cb
 /tmp/braid audit -expected testdata/bench-expected.json /tmp/bench.cb
 ```
+
+A manifest may set `"mirror": true` (the `pack`/`measure` `-mirror` flag and `capture.PublishOptions{Mirror: true}` are equivalent): every physical block is then written as two back-to-back copies carrying the `MRR1` block-header marker and a copy index. Readers reconcile each marked pair: the unique checksum-valid copy completes cross-block records regardless of which copy arrives first; two valid identical copies are delivered once with locations in the used (first) copy; two valid but divergent copies produce a `mirror_conflict` issue naming both physical ranges and reject the associated readings, while later independent blocks stay readable. Unmarked duplicate blocks in older volumes keep the ordinary sequence-repeat handling and are not treated as mirrors. The `survey` report lists each reconciled pair under `mirrors` and every physical copy under `blocks`.
 
 Use a fresh output path for each capture. An explicit `-replace` publishes a completed replacement at the destination. The temporary capture lives in the destination directory. The writer syncs its contents before publishing; publication assumes one local filesystem that supports hard links and atomic rename. The capture and measure receipts include byte counts and a SHA-256 over written bytes. Capture manifests declare a 16-byte source identity and at least one stream. The writer inserts each stream's catalog record before emitting its explicit control and data records.
 

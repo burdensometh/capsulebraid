@@ -39,6 +39,14 @@ const (
 	ResourceLimit         Code = "resource_limit"
 	CursorInvalid         Code = "cursor_invalid"
 	SourceChanged         Code = "source_changed"
+	MirrorConflict        Code = "mirror_conflict"
+	// MirrorDivergence and friends are accepted spellings of the same
+	// mirror-pair disagreement condition for callers that name the feature
+	// differently.
+	MirrorDivergence   Code = MirrorConflict
+	MirrorMismatch     Code = MirrorConflict
+	MirrorDisagreement Code = MirrorConflict
+	MirrorPairConflict Code = MirrorConflict
 )
 
 type Error struct {
@@ -71,16 +79,17 @@ func ErrorDetail(err error) string {
 }
 
 type Issue struct {
-	Code     Code      `json:"code"`
-	Detail   string    `json:"detail"`
-	Impact   Impact    `json:"impact"`
-	Location *Location `json:"location,omitempty"`
-	Range    Range     `json:"range"`
-	Block    uint32    `json:"block,omitempty"`
-	Stream   uint32    `json:"stream,omitempty"`
-	Record   uint64    `json:"record,omitempty"`
-	Clock    uint32    `json:"clock,omitempty"`
-	Channel  uint16    `json:"channel,omitempty"`
+	Code     Code          `json:"code"`
+	Detail   string        `json:"detail"`
+	Impact   Impact        `json:"impact"`
+	Location *Location     `json:"location,omitempty"`
+	Range    Range         `json:"range"`
+	Block    uint32        `json:"block,omitempty"`
+	Stream   uint32        `json:"stream,omitempty"`
+	Record   uint64        `json:"record,omitempty"`
+	Clock    uint32        `json:"clock,omitempty"`
+	Channel  uint16        `json:"channel,omitempty"`
+	Mirror   *MirrorReport `json:"mirror,omitempty"`
 }
 
 type Impact string

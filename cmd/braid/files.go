@@ -18,6 +18,7 @@ func (a app) capture(ctx context.Context, command string, args []string) (int, e
 	l := bindLimits(fs)
 	var to *string
 	var replace *bool
+	mirror := fs.Bool("mirror", false, "write every block as a marked pair of identical mirror copies")
 	if command == "pack" {
 		to = fs.String("out", "", "destination capture file")
 		replace = fs.Bool("replace", false, "atomically replace the destination")
@@ -34,6 +35,9 @@ func (a app) capture(ctx context.Context, command string, args []string) (int, e
 	m, err := capture.ReadManifest(fd)
 	if err != nil {
 		return 1, err
+	}
+	if *mirror {
+		m.Mirror = true
 	}
 	var stats capture.Statistics
 	if command == "measure" {

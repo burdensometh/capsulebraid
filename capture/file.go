@@ -12,11 +12,17 @@ import (
 
 type PublishOptions struct {
 	Replace bool
+	// Mirror requests marked two-copy mirror blocks for this publication,
+	// equivalent to setting Manifest.Mirror on the supplied manifest.
+	Mirror bool
 }
 
 func WriteFile(ctx context.Context, path string, m Manifest, limits wire.Limits, options PublishOptions) (stats Statistics, err error) {
 	if path == "" {
 		return stats, fmt.Errorf("missing destination")
+	}
+	if options.Mirror {
+		m.Mirror = true
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".braid-*")
 	if err != nil {
