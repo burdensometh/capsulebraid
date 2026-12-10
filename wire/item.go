@@ -15,6 +15,7 @@ const (
 	Sample   ItemKind = 4
 	Group    ItemKind = 5
 	Marker   ItemKind = 6
+	Inherit  ItemKind = 7
 )
 
 const OptionalItem = 1
@@ -316,4 +317,26 @@ func MarkerText(b []byte) (string, error) {
 		return string(b), nil
 	}
 	return "", FormatError(MarkerInvalid, "invalid marker text")
+}
+
+// InheritItem declares that the enclosing scope reuses sideband declarations
+// from an enclosing scope instead of restating them for every group. It has an
+// empty body: the declaration is the item itself, and its value is resolved
+// per channel from the nearest ancestor that declares that channel. A local
+// sideband declared in the same scope replaces the inherited one from that
+// point on, and must advance the effective revision. Inheritance is only in
+// force for scopes nested inside a group.
+func ValidInherit(body []byte) error {
+	if len(body) != 0 {
+		return FormatError(BandInvalid, "sideband inheritance item has a nonempty body")
+	}
+	return nil
+}
+
+// LittleEndianUint16 reads a channel prefix from an untrusted item body.
+func LittleEndianUint16(b []byte) uint16 {
+	if len(b) < 2 {
+		return 0
+	}
+	return le.Uint16(b)
 }

@@ -89,15 +89,22 @@ func (s *Source) prove(ctx context.Context, report *TraceReport) error {
 		return err
 	}
 	report.Clock, report.Sideband = &clock, &band
-	all := make([]*tracedPart, 0, len(r.Item.Parts)+len(r.ClockOrigin.Item.Parts)+len(r.BandOrigin.Item.Parts))
-	for _, source := range []struct {
+	roles := []struct {
 		role string
 		loc  wire.Origin
 	}{
 		{"sample", wire.Origin{Record: r.Record, Item: r.Item}},
 		{"clock", r.ClockOrigin},
 		{"sideband", r.BandOrigin},
-	} {
+	}
+	if r.Inheritance != nil {
+		roles = append(roles, struct {
+			role string
+			loc  wire.Origin
+		}{"inherit", r.Inheritance.Inherit})
+	}
+	all := make([]*tracedPart, 0, len(r.Item.Parts)+len(r.ClockOrigin.Item.Parts)+len(r.BandOrigin.Item.Parts))
+	for _, source := range roles {
 		for _, part := range source.loc.Item.Parts {
 			all = append(all, &tracedPart{value: VerifiedPart{Role: source.role, Part: part, Record: source.loc.Record}})
 		}
@@ -132,8 +139,17 @@ func (s *Source) readControl(ctx context.Context, origin wire.Origin, want wire.
 func (s *Source) verifyControls(ctx context.Context, r wire.Reading) (wire.Anchor, wire.Band, error) {
 	var a wire.Anchor
 	var band wire.Band
-	if r.BandOrigin.Record != r.Record || r.ClockOrigin.Record > r.Record {
-		return a, band, fmt.Errorf("control origin lies outside accepted record order")
+	if r.ClockOrigin.Record > r.Record {
+		return a, band, fmt.Errorf("clock origin lies outside accepted record order")
+	}
+	if r.BandOrigin.Record == 0 {
+		return a, band, fmt.Errorf("missing sideband origin")
+	}
+	// A local sideband is declared in the reading's own record. An inherited
+	// sideband necessarily sits in an enclosing group, which shares this record,
+	// so the record equality holds in both cases.
+	if r.BandOrigin.Record != r.Record {
+		return a, band, fmt.Errorf("sideband origin lies outside the reading's record")
 	}
 	item, err := s.readControl(ctx, r.ClockOrigin, wire.Clock, wire.ItemHeaderSize+32)
 	if err != nil {
@@ -162,7 +178,67 @@ func (s *Source) verifyControls(ctx context.Context, r wire.Reading) (wire.Ancho
 		band.Revision != r.Revision || band.Unit != r.Unit {
 		return a, band, fmt.Errorf("sideband origin disagrees with reading")
 	}
+	if r.Inheritance != nil {
+		if err := s.verifyInheritance(ctx, r, band); err != nil {
+			return a, band, err
+		}
+	}
 	return a, band, nil
+}
+
+// verifyInheritance proves the explicit inheritance chain. The inherit item the
+// reading cites must be a well-formed inherit in the same record, the applied
+// declaration must precede the inherit item, and the two must sit in scopes the
+// reading's group path relates as descendant and ancestor.
+func (s *Source) verifyInheritance(ctx context.Context, r wire.Reading, band wire.Band) error {
+	inherit := r.Inheritance.Inherit
+	applied := r.Inheritance.Applied
+	if inherit.Record != r.Record {
+		return fmt.Errorf("inherit item lies outside the reading's record")
+	}
+	if applied.Record == 0 || applied.Record > r.Record {
+		return fmt.Errorf("inherited declaration lies outside accepted record order")
+	}
+	item, err := s.readControl(ctx, inherit, wire.Inherit, wire.ItemHeaderSize)
+	if err != nil {
+		return err
+	}
+	if err := wire.ValidInherit(item.Body); err != nil {
+		return err
+	}
+	inheritDepth, ok := ancestryDepth(r.Groups, inherit.Group)
+	if !ok {
+		return fmt.Errorf("inherit item does not sit in the reading's group path")
+	}
+	appliedDepth, ok := ancestryDepth(r.Groups, applied.Group)
+	if !ok {
+		return fmt.Errorf("inherited declaration group is not an ancestor of the reading")
+	}
+	if inherited := r.Inheritance.Applied.Scope; inherited != wire.Parent {
+		return fmt.Errorf("inherited declaration is not marked as an enclosing scope")
+	}
+	if inherit.Group != r.Groups[len(r.Groups)-1] {
+		return fmt.Errorf("inherit item is not in the reading's own group")
+	}
+	if inheritDepth <= appliedDepth {
+		return fmt.Errorf("inherited declaration is not an ancestor of the inherit item")
+	}
+	return nil
+}
+
+// ancestryDepth reports the depth at which a declared group appears on the
+// reading's group path. Root scope (group zero) is depth zero; each path
+// element adds one. It returns false when the group is absent.
+func ancestryDepth(path []uint32, group uint32) (int, bool) {
+	if group == 0 {
+		return 0, true
+	}
+	for i, g := range path {
+		if g == group {
+			return i + 1, true
+		}
+	}
+	return 0, false
 }
 
 func (s *Source) confirmParts(ctx context.Context, stream uint32, targets []*tracedPart) error {

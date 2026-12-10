@@ -12,6 +12,7 @@ func (c *compiler) node(local *compileScope, channels uint16, n Node, depth int)
 		return wire.ItemKind(n.Extension.Type), wire.OptionalItem, value, err
 	}
 	var kind wire.ItemKind
+	var flags uint8
 	var body []byte
 	var err error
 	switch {
@@ -31,8 +32,16 @@ func (c *compiler) node(local *compileScope, channels uint16, n Node, depth int)
 		kind = wire.Marker
 		body = []byte(*n.Marker)
 		_, err = wire.MarkerText(body)
+	case n.Inherit != nil:
+		if depth == 0 {
+			err = fmt.Errorf("sideband inheritance is only available inside a group")
+			break
+		}
+		kind = wire.Inherit
+		flags = wire.OptionalItem
+		err = c.inherit(local)
 	}
-	return kind, 0, body, err
+	return kind, flags, body, err
 }
 
 func (c *compiler) anchor(local *compileScope, a wire.Anchor) ([]byte, error) {
@@ -50,7 +59,7 @@ func (c *compiler) band(local *compileScope, channels uint16, b wire.Band) ([]by
 	if b.Channel > channels {
 		return nil, fmt.Errorf("sideband channel %d exceeds declared channel count", b.Channel)
 	}
-	if previous, ok := local.bands[b.Channel]; ok && previous.Revision >= b.Revision {
+	if previous, ok := local.effectiveBand(b.Channel); ok && previous.Revision >= b.Revision {
 		return nil, fmt.Errorf("sideband revision did not advance on channel %d", b.Channel)
 	}
 	body, err := b.Encode()
@@ -64,12 +73,17 @@ func (c *compiler) band(local *compileScope, channels uint16, b wire.Band) ([]by
 	return body, nil
 }
 
+func (c *compiler) inherit(local *compileScope) error {
+	local.inherit = true
+	return nil
+}
+
 func (c *compiler) sample(local *compileScope, s Sample) ([]byte, error) {
 	v, err := s.value()
 	if err != nil {
 		return nil, err
 	}
-	b, found := local.bands[v.Channel]
+	b, found := local.effectiveBand(v.Channel)
 	if !found || b.Encoding != v.Encoding {
 		return nil, fmt.Errorf("sample has no matching sideband on channel %d", v.Channel)
 	}
@@ -98,7 +112,7 @@ func (c *compiler) group(parent *compileScope, channels uint16, g Group, depth i
 		return nil, err
 	}
 	defer clock.Close()
-	child := &compileScope{clock: clock}
+	child := &compileScope{clock: clock, parent: parent}
 	body, err := c.scope(child, channels, g.Items, depth+1)
 	if err != nil {
 		return nil, err

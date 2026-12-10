@@ -158,8 +158,27 @@ func (a *auditor) reading(r wire.Reading) {
 	if !slices.Equal(e.Groups, r.Groups) {
 		a.diff(Difference{"reading", n + 1, "groups", fmt.Sprint(e.Groups), fmt.Sprint(r.Groups)})
 	}
+	a.provenance(n+1, e, r)
 	a.value(n+1, e, r)
 	a.position(n+1, e, r)
+}
+
+func (a *auditor) provenance(n int, e ExpectedReading, r wire.Reading) {
+	if e.AppliedScope != "" {
+		a.check("reading", n, "applied_scope", string(e.AppliedScope), effectiveScope(r.BandOrigin))
+	}
+	if e.AppliedGroup != 0 {
+		a.compare("reading", n, "applied_group", e.AppliedGroup, r.BandOrigin.Group)
+	}
+}
+
+// effectiveScope reports the scope a sideband origin represents. A bare local
+// origin (no annotation) predates the provenance fields and is still local.
+func effectiveScope(o wire.Origin) string {
+	if o.Scope == "" {
+		return string(wire.Local)
+	}
+	return string(o.Scope)
 }
 
 func (a *auditor) value(n int, e ExpectedReading, r wire.Reading) {

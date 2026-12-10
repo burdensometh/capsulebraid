@@ -23,8 +23,8 @@ Use a fresh output path for each capture. An explicit `-replace` publishes a com
 - `survey` reports verified blocks and fragment ranges. Sequence and byte windows limit the detail shown. Counters cover the entire traversal.
 - `decode` streams JSON events in physical completion order. It preserves logical item order inside a complete record. It reports independently recoverable problems and continues with later records.
 - `replay` reopens the capture, restores context from its start, and selects channels or times. Time bounds are inclusive at the start and exclusive at the end. The center mode checks the estimate, overlap checks whether the uncertainty interval meets the window, and contained requires the whole interval to fit. A cursor binds a reading to the exact source bytes and canonical filter. The caller can change the page size when resuming. Cursors provide consistency checks for local operation.
-- `trace` takes a reading's stream, record and `item.logical` address. It verifies the fragment membership and actual bytes of the sample, clock anchor and sideband. Normalized time is recomputed against the anchor and the reading's translated tick.
-- `audit` compares an independently supplied ordered list of selected readings and a complete ordered issue list. Each reading may specify physical payload intervals. By default the command also rereads all selected sample bytes from those positions.
+- `trace` takes a reading's stream, record and `item.logical` address. It verifies the fragment membership and actual bytes of the sample, clock anchor and sideband. When a reading inherited its sideband, it also verifies the cited inherit item and the enclosing declaration that was applied. Normalized time is recomputed against the anchor and the reading's translated tick.
+- `audit` compares an independently supplied ordered list of selected readings and a complete ordered issue list. Each reading may specify physical payload intervals and the scope or group that supplied its sideband. By default the command also rereads all selected sample bytes from those positions.
 - `channels` summarizes selected consumers by device, stream, channel, revision, encoding and unit. It reports byte counts, extrema, physical endpoints and time regressions.
 
 Commands accept flags before the input path. Use `braid <command> -h` for options. Exit 0 means the command reached a normal result, which may include classified recoverable issues. Exit 1 indicates a fatal invocation, input or I/O problem. Survey, decode and replay report exit 2 after a processing budget stops their traversal. Audit mismatch and missing trace addresses exit 3.
@@ -32,6 +32,8 @@ Commands accept flags before the input path. Use `braid <command> -h` for option
 ## Fixtures and checks
 
 `testdata/bench-v1.json` describes two interleaved instrument streams. It places a nested waveform across physical blocks, uses both inherited and local clocks, and updates the first device's root clock later in the file. `testdata/bench-expected.json` contains its expected reading order, timestamp normalization, values and physical waveform payload ranges.
+
+A group may restate its sidebands or declare inherit (type 7) to reuse the enclosing scope's declarations explicitly. Readings resolved that way carry the inherit item and the declaration actually applied, so `trace` and `audit` can confirm which parent or child declaration was in force. A damaged sideband still attributable to a channel stops that channel until the group declares a valid one again; sibling channels and sibling groups keep their own declarations.
 
 ```sh
 go test -count=1 ./...

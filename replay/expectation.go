@@ -41,6 +41,13 @@ type ExpectedReading struct {
 	Hex           *string      `json:"hex,omitempty"`
 	PayloadBytes  int          `json:"payload_bytes"`
 	PayloadRanges []wire.Range `json:"payload_ranges,omitempty"`
+	// AppliedScope pins which declaration governed the reading: "local" for a
+	// sideband restated in the reading's own scope, "parent" for one inherited
+	// from an enclosing group. Empty accepts either.
+	AppliedScope wire.Scope `json:"applied_scope,omitempty"`
+	// AppliedGroup pins the group that declared the effective sideband when it
+	// came from a parent. Zero accepts any.
+	AppliedGroup uint32 `json:"applied_group,omitempty"`
 }
 
 type ExpectedIssue struct {
@@ -164,6 +171,14 @@ func (r ExpectedReading) validate() error {
 	}
 	if len(r.PayloadRanges) > 0 {
 		return checkRanges(r.PayloadRanges, int64(r.PayloadBytes))
+	}
+	switch r.AppliedScope {
+	case "", wire.Local, wire.Parent:
+	default:
+		return fmt.Errorf("unknown applied scope %q", r.AppliedScope)
+	}
+	if r.AppliedGroup != 0 && r.AppliedScope != wire.Parent {
+		return fmt.Errorf("applied group requires an inherited parent scope")
 	}
 	return nil
 }

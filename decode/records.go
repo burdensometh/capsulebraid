@@ -122,7 +122,7 @@ func (a *assembly) origin(item wire.Item) wire.Origin {
 }
 
 func unknown(k wire.ItemKind) bool {
-	return k > wire.Marker
+	return k > wire.Inherit
 }
 
 func (s *state) takeItem(a *assembly, where int) error {

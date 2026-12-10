@@ -106,9 +106,29 @@ func (c *compiler) data(s Stream, r Record) ([]byte, error) {
 }
 
 type compileScope struct {
-	clock  *timeline.Scope
-	bands  map[uint16]wire.Band
-	groups map[uint32]struct{}
+	clock   *timeline.Scope
+	parent  *compileScope
+	bands   map[uint16]wire.Band
+	groups  map[uint32]struct{}
+	inherit bool
+}
+
+// effectiveBand returns the sideband a sample should use, following explicit
+// inheritance to the nearest enclosing declaration when the group does not
+// restate the channel.
+func (s *compileScope) effectiveBand(channel uint16) (wire.Band, bool) {
+	if b, ok := s.bands[channel]; ok {
+		return b, true
+	}
+	if !s.inherit {
+		return wire.Band{}, false
+	}
+	for cursor := s.parent; cursor != nil; cursor = cursor.parent {
+		if b, ok := cursor.bands[channel]; ok {
+			return b, true
+		}
+	}
+	return wire.Band{}, false
 }
 
 func (c *compiler) scope(local *compileScope, channels uint16, nodes []Node, depth int) ([]byte, error) {

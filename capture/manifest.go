@@ -44,7 +44,14 @@ type Node struct {
 	Group     *Group       `json:"group,omitempty"`
 	Marker    *string      `json:"marker,omitempty"`
 	Extension *Extension   `json:"extension,omitempty"`
+	Inherit   *Inherit     `json:"inherit,omitempty"`
 }
+
+// Inherit marks a group that reuses the sidebands of an enclosing scope.
+// Within the group, samples resolve channels from the nearest enclosing
+// sideband unless the group restates one. A restated sideband must advance the
+// inherited revision for its channel.
+type Inherit struct{}
 
 type Group struct {
 	wire.GroupHeader
@@ -164,7 +171,7 @@ func (n Node) single() bool {
 	count := 0
 	for _, exists := range []bool{
 		n.Anchor != nil, n.Band != nil, n.Sample != nil,
-		n.Group != nil, n.Marker != nil, n.Extension != nil,
+		n.Group != nil, n.Marker != nil, n.Extension != nil, n.Inherit != nil,
 	} {
 		if exists {
 			count++
