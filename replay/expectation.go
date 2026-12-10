@@ -24,23 +24,34 @@ type Expectation struct {
 }
 
 type ExpectedReading struct {
-	Stream        uint32       `json:"stream"`
-	Device        uint64       `json:"device"`
-	Record        uint64       `json:"record"`
-	Channel       uint16       `json:"channel"`
-	Groups        []uint32     `json:"groups,omitempty"`
-	Clock         uint32       `json:"clock"`
-	Tick          int64        `json:"tick"`
-	NS            int64        `json:"ns"`
-	Uncertainty   uint32       `json:"uncertainty_ns"`
-	Quality       uint8        `json:"quality"`
-	Revision      uint32       `json:"revision"`
-	Unit          string       `json:"unit"`
-	Signed        *int64       `json:"signed,omitempty"`
-	Float         *float64     `json:"float,omitempty"`
-	Hex           *string      `json:"hex,omitempty"`
-	PayloadBytes  int          `json:"payload_bytes"`
-	PayloadRanges []wire.Range `json:"payload_ranges,omitempty"`
+	Stream        uint32               `json:"stream"`
+	Device        uint64               `json:"device"`
+	Record        uint64               `json:"record"`
+	Channel       uint16               `json:"channel"`
+	Groups        []uint32             `json:"groups,omitempty"`
+	Clock         uint32               `json:"clock"`
+	Tick          int64                `json:"tick"`
+	NS            int64                `json:"ns"`
+	Uncertainty   uint32               `json:"uncertainty_ns"`
+	Quality       uint8                `json:"quality"`
+	Revision      uint32               `json:"revision"`
+	Unit          string               `json:"unit"`
+	Signed        *int64               `json:"signed,omitempty"`
+	Float         *float64             `json:"float,omitempty"`
+	Hex           *string              `json:"hex,omitempty"`
+	PayloadBytes  int                  `json:"payload_bytes"`
+	PayloadRanges []wire.Range         `json:"payload_ranges,omitempty"`
+	Compressed    *ExpectedCompression `json:"compressed,omitempty"`
+}
+
+// ExpectedCompression audits the compression provenance of a reading.
+// CompressedRanges describes the physical bytes of the compressed payload when
+// it differs from the whole compressed group item.
+type ExpectedCompression struct {
+	Algorithm        uint8        `json:"algorithm"`
+	ExpandedBytes    int          `json:"expanded_bytes"`
+	GroupRanges      []wire.Range `json:"group_ranges"`
+	CompressedRanges []wire.Range `json:"compressed_ranges,omitempty"`
 }
 
 type ExpectedIssue struct {
@@ -163,7 +174,34 @@ func (r ExpectedReading) validate() error {
 		}
 	}
 	if len(r.PayloadRanges) > 0 {
-		return checkRanges(r.PayloadRanges, int64(r.PayloadBytes))
+		if err := checkRanges(r.PayloadRanges, int64(r.PayloadBytes)); err != nil {
+			return err
+		}
+	}
+	if r.Compressed != nil {
+		c := r.Compressed
+		if c.Algorithm == 0 || c.ExpandedBytes <= 0 || len(c.GroupRanges) == 0 {
+			return fmt.Errorf("expected compression needs an algorithm, size and group ranges")
+		}
+		if err := checkOrderedRanges(c.GroupRanges); err != nil {
+			return fmt.Errorf("expected compressed group ranges: %w", err)
+		}
+		if len(c.CompressedRanges) > 0 {
+			if err := checkOrderedRanges(c.CompressedRanges); err != nil {
+				return fmt.Errorf("expected compressed payload ranges: %w", err)
+			}
+		}
+	}
+	return nil
+}
+
+func checkOrderedRanges(ranges []wire.Range) error {
+	var end int64 = wire.FileHeaderSize
+	for _, span := range ranges {
+		if !span.Valid() || span.Start < end || span.Size < 1 {
+			return fmt.Errorf("ranges are invalid or unordered")
+		}
+		end = span.End()
 	}
 	return nil
 }

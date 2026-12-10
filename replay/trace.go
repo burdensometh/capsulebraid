@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 
+	"capsulebraid/compact"
 	"capsulebraid/decode"
 	"capsulebraid/scan"
 	"capsulebraid/timeline"
@@ -84,20 +85,38 @@ func (s *Source) prove(ctx context.Context, report *TraceReport) error {
 	if err := s.CheckReading(ctx, r); err != nil {
 		return err
 	}
-	clock, band, err := s.verifyControls(ctx, r)
+	var expanded []byte
+	if r.Compressed != nil {
+		var err error
+		expanded, err = s.expandForTrace(ctx, r)
+		if err != nil {
+			return err
+		}
+	}
+	clock, band, err := s.verifyControls(ctx, r, expanded)
 	if err != nil {
 		return err
 	}
 	report.Clock, report.Sideband = &clock, &band
 	all := make([]*tracedPart, 0, len(r.Item.Parts)+len(r.ClockOrigin.Item.Parts)+len(r.BandOrigin.Item.Parts))
-	for _, source := range []struct {
+	sources := []struct {
 		role string
 		loc  wire.Origin
 	}{
 		{"sample", wire.Origin{Record: r.Record, Item: r.Item}},
 		{"clock", r.ClockOrigin},
 		{"sideband", r.BandOrigin},
-	} {
+	}
+	if r.Compressed != nil {
+		// The group item is the on-disk anchor of every expanded origin.
+		sources = append(sources, struct {
+			role string
+			loc  wire.Origin
+		}{"compressed", wire.Origin{Record: r.Record, Item: r.Compressed.Group}})
+	}
+	for _, source := range sources {
+		// Expanded origins have no physical parts; their bytes were proven via
+		// decompression, so only physical origins need fragment confirmation.
 		for _, part := range source.loc.Item.Parts {
 			all = append(all, &tracedPart{value: VerifiedPart{Role: source.role, Part: part, Record: source.loc.Record}})
 		}
@@ -109,6 +128,25 @@ func (s *Source) prove(ctx context.Context, report *TraceReport) error {
 		report.VerifiedParts = append(report.VerifiedParts, target.value)
 	}
 	return nil
+}
+
+// expandForTrace rereads and decompresses the reading's compressed group so
+// expanded clock and sideband origins can be verified byte for byte.
+func (s *Source) expandForTrace(ctx context.Context, r wire.Reading) ([]byte, error) {
+	info := r.Compressed
+	groupBytes, err := s.ReadLocation(ctx, info.Group, wire.MaxRecord)
+	if err != nil {
+		return nil, err
+	}
+	item, err := wire.ReadItem(groupBytes, 0)
+	if err != nil {
+		return nil, err
+	}
+	_, compressed, err := wire.ParseCompressed(item.Body)
+	if err != nil {
+		return nil, err
+	}
+	return compact.Decode(compressed, s.capture.Limits().ExpandedBytes)
 }
 
 func (s *Source) readControl(ctx context.Context, origin wire.Origin, want wire.ItemKind, maxSize int) (wire.Item, error) {
@@ -129,13 +167,32 @@ func (s *Source) readControl(ctx context.Context, origin wire.Origin, want wire.
 	return item, nil
 }
 
-func (s *Source) verifyControls(ctx context.Context, r wire.Reading) (wire.Anchor, wire.Band, error) {
+// readControlItem resolves an origin either physically or inside an expanded
+// compressed-group buffer.
+func (s *Source) readControlItem(ctx context.Context, origin wire.Origin, want wire.ItemKind, maxSize int, expanded []byte) (wire.Item, error) {
+	if len(origin.Item.Parts) == 0 {
+		if expanded == nil {
+			return wire.Item{}, fmt.Errorf("expanded control origin has no expanded buffer")
+		}
+		item, err := wire.ReadItem(expanded, origin.Item.Logical)
+		if err != nil {
+			return item, err
+		}
+		if item.Kind != want || item.Length() != origin.Item.Size {
+			return item, fmt.Errorf("expanded control origin does not identify the expected item")
+		}
+		return item, nil
+	}
+	return s.readControl(ctx, origin, want, maxSize)
+}
+
+func (s *Source) verifyControls(ctx context.Context, r wire.Reading, expanded []byte) (wire.Anchor, wire.Band, error) {
 	var a wire.Anchor
 	var band wire.Band
 	if r.BandOrigin.Record != r.Record || r.ClockOrigin.Record > r.Record {
 		return a, band, fmt.Errorf("control origin lies outside accepted record order")
 	}
-	item, err := s.readControl(ctx, r.ClockOrigin, wire.Clock, wire.ItemHeaderSize+32)
+	item, err := s.readControlItem(ctx, r.ClockOrigin, wire.Clock, wire.ItemHeaderSize+32, expanded)
 	if err != nil {
 		return a, band, err
 	}
@@ -150,7 +207,7 @@ func (s *Source) verifyControls(ctx context.Context, r wire.Reading) (wire.Ancho
 	if a.ID != r.Clock || stamp.NS != r.NS || stamp.Uncertainty != r.Uncertainty {
 		return a, band, fmt.Errorf("clock origin disagrees with reading")
 	}
-	item, err = s.readControl(ctx, r.BandOrigin, wire.Sideband, wire.ItemHeaderSize+8+wire.MaxLabel)
+	item, err = s.readControlItem(ctx, r.BandOrigin, wire.Sideband, wire.ItemHeaderSize+8+wire.MaxLabel, expanded)
 	if err != nil {
 		return a, band, err
 	}

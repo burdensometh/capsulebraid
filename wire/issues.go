@@ -36,6 +36,8 @@ const (
 	SampleInvalid         Code = "sample_invalid"
 	GroupInvalid          Code = "group_invalid"
 	MarkerInvalid         Code = "marker_invalid"
+	CompressedCorrupt     Code = "compressed_corrupt"
+	CompressedQuota       Code = "compressed_quota"
 	ResourceLimit         Code = "resource_limit"
 	CursorInvalid         Code = "cursor_invalid"
 	SourceChanged         Code = "source_changed"

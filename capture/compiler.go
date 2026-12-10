@@ -9,19 +9,23 @@ import (
 )
 
 type compiler struct {
-	ctx     context.Context
-	limits  wire.Limits
-	clocks  *timeline.Book
-	items   wire.Counter
-	samples wire.Counter
+	ctx             context.Context
+	limits          wire.Limits
+	clocks          *timeline.Book
+	items           wire.Counter
+	samples         wire.Counter
+	compressed      wire.Counter
+	expanded        int
+	compressedBytes int
 }
 
 func newCompiler(ctx context.Context, limits wire.Limits) *compiler {
 	return &compiler{
 		ctx: ctx, limits: limits,
-		clocks:  timeline.NewBook(limits.Clocks),
-		items:   wire.NewCounter("nested item", limits.Items),
-		samples: wire.NewCounter("sample", limits.Samples),
+		clocks:     timeline.NewBook(limits.Clocks),
+		items:      wire.NewCounter("nested item", limits.Items),
+		samples:    wire.NewCounter("sample", limits.Samples),
+		compressed: wire.NewCounter("compressed group", limits.Depth),
 	}
 }
 
@@ -106,12 +110,17 @@ func (c *compiler) data(s Stream, r Record) ([]byte, error) {
 }
 
 type compileScope struct {
-	clock  *timeline.Scope
-	bands  map[uint16]wire.Band
-	groups map[uint32]struct{}
+	clock             *timeline.Scope
+	bands             map[uint16]wire.Band
+	groups            map[uint32]struct{}
+	compressionBanned bool
 }
 
 func (c *compiler) scope(local *compileScope, channels uint16, nodes []Node, depth int) ([]byte, error) {
+	return c.scopeItems(local, channels, nodes, depth, true)
+}
+
+func (c *compiler) scopeItems(local *compileScope, channels uint16, nodes []Node, depth int, allowCompressed bool) ([]byte, error) {
 	var encoded []byte
 	for i, n := range nodes {
 		if err := c.ctx.Err(); err != nil {
@@ -122,6 +131,9 @@ func (c *compiler) scope(local *compileScope, channels uint16, nodes []Node, dep
 		}
 		if !n.single() {
 			return nil, fmt.Errorf("item %d at depth %d must select one item kind", i+1, depth)
+		}
+		if n.Compressed != nil && (!allowCompressed || local.compressionBanned) {
+			return nil, wire.FormatError(wire.CompressedCorrupt, "compressed groups cannot be nested")
 		}
 		kind, flags, body, err := c.node(local, channels, n, depth)
 		if err == nil {

@@ -29,6 +29,10 @@ Use a fresh output path for each capture. An explicit `-replace` publishes a com
 
 Commands accept flags before the input path. Use `braid <command> -h` for options. Exit 0 means the command reached a normal result, which may include classified recoverable issues. Exit 1 indicates a fatal invocation, input or I/O problem. Survey, decode and replay report exit 2 after a processing budget stops their traversal. Audit mismatch and missing trace addresses exit 3.
 
+## Compressed groups
+
+A data record may wrap a bounded set of child items in a compressed group (item type 7, zlib/RFC 1950). The on-disk prefix states the algorithm, the expanded length and the compressed length, and every length is checked against the verified item boundary before decompression. A per-group expansion allowance (`-expanded-bytes`) caps the decompressed output, so an oversized group is reported as `compressed_quota`; malformed framing, a failed Adler-32 checksum or trailing bytes are reported as `compressed_corrupt`. Both failures are recoverable and discard only that group — uncompressed channels in the same record, later records, other streams and older-format readings all continue to replay. Readings expanded from such a group carry the physical range of the original compressed item and payload plus the verified expanded length, so `trace`, `replay -check-locations` and `audit` can still prove their source bytes.
+
 ## Fixtures and checks
 
 `testdata/bench-v1.json` describes two interleaved instrument streams. It places a nested waveform across physical blocks, uses both inherited and local clocks, and updates the first device's root clock later in the file. `testdata/bench-expected.json` contains its expected reading order, timestamp normalization, values and physical waveform payload ranges.

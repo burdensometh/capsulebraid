@@ -24,7 +24,7 @@ type key struct {
 func readingKey(r wire.Reading) key {
 	return key{
 		stream: r.Stream, record: r.Record,
-		logical: uint32(r.Item.Logical), physical: uint64(r.Item.First().Start),
+		logical: uint32(r.Item.Logical), physical: uint64(r.PhysicalStart()),
 		payload: uint32(r.PayloadBytes),
 	}
 }

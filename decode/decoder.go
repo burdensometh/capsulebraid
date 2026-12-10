@@ -28,6 +28,8 @@ type Statistics struct {
 	Items             int            `json:"items"`
 	Readings          int            `json:"readings"`
 	Markers           int            `json:"markers"`
+	CompressedGroups  int            `json:"compressed_groups"`
+	ExpandedBytes     int            `json:"expanded_bytes"`
 	PeakActiveRecords int            `json:"peak_active_records"`
 	PeakReservedBytes int64          `json:"peak_reserved_bytes"`
 	Issues            int            `json:"issues"`

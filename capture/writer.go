@@ -13,18 +13,21 @@ import (
 )
 
 type Statistics struct {
-	SHA256          string             `json:"sha256"`
-	Published       bool               `json:"published"`
-	Source          wire.CaptureSource `json:"source"`
-	Bytes           int64              `json:"bytes"`
-	Records         uint64             `json:"records"`
-	Blocks          uint32             `json:"blocks"`
-	Fragments       int                `json:"fragments"`
-	Items           int                `json:"items"`
-	Samples         int                `json:"samples"`
-	PayloadBytes    int64              `json:"payload_bytes"`
-	PeakLanes       int                `json:"peak_lanes"`
-	PeakActiveBytes int64              `json:"peak_active_bytes"`
+	SHA256           string             `json:"sha256"`
+	Published        bool               `json:"published"`
+	Source           wire.CaptureSource `json:"source"`
+	Bytes            int64              `json:"bytes"`
+	Records          uint64             `json:"records"`
+	Blocks           uint32             `json:"blocks"`
+	Fragments        int                `json:"fragments"`
+	Items            int                `json:"items"`
+	Samples          int                `json:"samples"`
+	CompressedGroups int                `json:"compressed_groups"`
+	ExpandedBytes    int                `json:"expanded_bytes"`
+	CompressedBytes  int                `json:"compressed_bytes"`
+	PayloadBytes     int64              `json:"payload_bytes"`
+	PeakLanes        int                `json:"peak_lanes"`
+	PeakActiveBytes  int64              `json:"peak_active_bytes"`
 }
 
 type blockWriter struct {
@@ -81,6 +84,9 @@ func Write(ctx context.Context, dst io.Writer, manifest Manifest, limits wire.Li
 	w.stats.SHA256 = hex.EncodeToString(w.digest.Sum(nil))
 	w.stats.Items = s.compiler.items.Used()
 	w.stats.Samples = s.compiler.samples.Used()
+	w.stats.CompressedGroups = s.compiler.compressed.Used()
+	w.stats.ExpandedBytes = s.compiler.expanded
+	w.stats.CompressedBytes = s.compiler.compressedBytes
 	return w.stats, err
 }
 

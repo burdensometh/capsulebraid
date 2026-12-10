@@ -160,6 +160,48 @@ func (a *auditor) reading(r wire.Reading) {
 	}
 	a.value(n+1, e, r)
 	a.position(n+1, e, r)
+	a.compression(n+1, e, r)
+}
+
+func physicalRanges(loc wire.Location) []wire.Range {
+	out := make([]wire.Range, 0, len(loc.Parts))
+	for _, part := range loc.Parts {
+		out = append(out, part.Physical)
+	}
+	return out
+}
+
+func (a *auditor) compression(n int, e ExpectedReading, r wire.Reading) {
+	if e.Compressed == nil {
+		return
+	}
+	a.report.Checks++
+	if r.Compressed == nil {
+		a.diff(Difference{"reading", n, "compressed", "expected", "absent"})
+		return
+	}
+	got := r.Compressed
+	want := e.Compressed
+	fields := []struct {
+		field string
+		want  any
+		got   any
+	}{
+		{"algorithm", want.Algorithm, got.Algorithm},
+		{"expanded_bytes", want.ExpandedBytes, got.ExpandedBytes},
+	}
+	for _, f := range fields {
+		a.compare("compression", n, f.field, f.want, f.got)
+	}
+	if !slices.Equal(want.GroupRanges, physicalRanges(got.Group)) {
+		a.diff(Difference{"compression", n, "group_ranges",
+			summarizeRanges(want.GroupRanges), summarizeRanges(physicalRanges(got.Group))})
+	}
+	if len(want.CompressedRanges) > 0 &&
+		!slices.Equal(want.CompressedRanges, physicalRanges(got.Payload)) {
+		a.diff(Difference{"compression", n, "compressed_ranges",
+			summarizeRanges(want.CompressedRanges), summarizeRanges(physicalRanges(got.Payload))})
+	}
 }
 
 func (a *auditor) value(n int, e ExpectedReading, r wire.Reading) {

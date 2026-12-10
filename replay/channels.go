@@ -155,7 +155,7 @@ func ordered(a, b ChannelSummary) bool {
 }
 
 func (c *ChannelSummary) observe(r wire.Reading) {
-	at := Position{NS: r.NS, Record: r.Record, Offset: r.Item.First().Start, Logical: r.Item.Logical}
+	at := Position{NS: r.NS, Record: r.Record, Offset: r.PhysicalStart(), Logical: r.Item.Logical}
 	if c.Readings == 0 {
 		c.First, c.Earliest, c.Latest = at, at, at
 	} else {

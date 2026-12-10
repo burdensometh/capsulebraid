@@ -38,16 +38,24 @@ type Record struct {
 }
 
 type Node struct {
-	Anchor    *wire.Anchor `json:"clock,omitempty"`
-	Band      *wire.Band   `json:"sideband,omitempty"`
-	Sample    *Sample      `json:"sample,omitempty"`
-	Group     *Group       `json:"group,omitempty"`
-	Marker    *string      `json:"marker,omitempty"`
-	Extension *Extension   `json:"extension,omitempty"`
+	Anchor     *wire.Anchor     `json:"clock,omitempty"`
+	Band       *wire.Band       `json:"sideband,omitempty"`
+	Sample     *Sample          `json:"sample,omitempty"`
+	Group      *Group           `json:"group,omitempty"`
+	Compressed *CompressedGroup `json:"compressed,omitempty"`
+	Marker     *string          `json:"marker,omitempty"`
+	Extension  *Extension       `json:"extension,omitempty"`
 }
 
 type Group struct {
 	wire.GroupHeader
+	Items []Node `json:"items"`
+}
+
+// CompressedGroup asks the writer to emit a type-7 compressed group. Its
+// children are compiled exactly like an ordinary group and then compressed;
+// the on-disk header records the verified expanded and compressed lengths.
+type CompressedGroup struct {
 	Items []Node `json:"items"`
 }
 
@@ -164,7 +172,7 @@ func (n Node) single() bool {
 	count := 0
 	for _, exists := range []bool{
 		n.Anchor != nil, n.Band != nil, n.Sample != nil,
-		n.Group != nil, n.Marker != nil, n.Extension != nil,
+		n.Group != nil, n.Compressed != nil, n.Marker != nil, n.Extension != nil,
 	} {
 		if exists {
 			count++

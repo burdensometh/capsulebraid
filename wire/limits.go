@@ -16,6 +16,8 @@ type Limits struct {
 	Items         int
 	Samples       int
 	Issues        int
+	// ExpandedBytes bounds the decompressed size of one compressed group.
+	ExpandedBytes int
 }
 
 func DefaultLimits() Limits {
@@ -33,6 +35,7 @@ func DefaultLimits() Limits {
 		Items:         1 << 20,
 		Samples:       1 << 18,
 		Issues:        1024,
+		ExpandedBytes: 16 << 20,
 	}
 }
 
@@ -51,6 +54,9 @@ func (l Limits) Validate() error {
 	}
 	if l.Depth < 1 || l.Depth > 128 {
 		return fmt.Errorf("invalid nesting depth")
+	}
+	if l.ExpandedBytes < ItemHeaderSize || l.ExpandedBytes > MaxRecord {
+		return fmt.Errorf("invalid compressed expansion budget")
 	}
 	for _, limit := range []struct {
 		name    string

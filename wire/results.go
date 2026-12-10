@@ -29,29 +29,49 @@ type Origin struct {
 	Item   Location `json:"item"`
 }
 
+// Compression traces a reading back to the compressed group that produced it.
+// Group and Payload are physical locations of the compressed item and its
+// compressed bytes; ExpandedBytes is the verified decompressed length.
+type Compression struct {
+	Algorithm     uint8    `json:"algorithm"`
+	ExpandedBytes int      `json:"expanded_bytes"`
+	Group         Location `json:"group"`
+	Payload       Location `json:"payload"`
+}
+
 type Reading struct {
-	Device       uint64   `json:"device"`
-	Stream       uint32   `json:"stream"`
-	Record       uint64   `json:"record"`
-	Channel      uint16   `json:"channel"`
-	Groups       []uint32 `json:"groups,omitempty"`
-	Clock        uint32   `json:"clock"`
-	Tick         int64    `json:"tick"`
-	NS           int64    `json:"ns"`
-	Uncertainty  uint32   `json:"uncertainty_ns"`
-	Encoding     Encoding `json:"encoding"`
-	Quality      uint8    `json:"quality"`
-	Revision     uint32   `json:"revision"`
-	Unit         string   `json:"unit"`
-	Signed       *int64   `json:"signed,omitempty"`
-	Float        *float64 `json:"float,omitempty"`
-	RawHex       string   `json:"raw_hex,omitempty"`
-	PayloadBytes int      `json:"payload_bytes"`
-	Item         Location `json:"item"`
-	ClockOrigin  Origin   `json:"clock_origin"`
-	AnchorTick   int64    `json:"anchor_tick"`
-	BandOrigin   Origin   `json:"band_origin"`
-	Payload      Location `json:"payload"`
+	Device       uint64       `json:"device"`
+	Stream       uint32       `json:"stream"`
+	Record       uint64       `json:"record"`
+	Channel      uint16       `json:"channel"`
+	Groups       []uint32     `json:"groups,omitempty"`
+	Clock        uint32       `json:"clock"`
+	Tick         int64        `json:"tick"`
+	NS           int64        `json:"ns"`
+	Uncertainty  uint32       `json:"uncertainty_ns"`
+	Encoding     Encoding     `json:"encoding"`
+	Quality      uint8        `json:"quality"`
+	Revision     uint32       `json:"revision"`
+	Unit         string       `json:"unit"`
+	Signed       *int64       `json:"signed,omitempty"`
+	Float        *float64     `json:"float,omitempty"`
+	RawHex       string       `json:"raw_hex,omitempty"`
+	PayloadBytes int          `json:"payload_bytes"`
+	Item         Location     `json:"item"`
+	ClockOrigin  Origin       `json:"clock_origin"`
+	AnchorTick   int64        `json:"anchor_tick"`
+	BandOrigin   Origin       `json:"band_origin"`
+	Payload      Location     `json:"payload"`
+	Compressed   *Compression `json:"compressed,omitempty"`
+}
+
+// PhysicalStart returns the on-disk byte anchoring this reading: the sample
+// item itself, or its compressed group when the sample only exists expanded.
+func (r *Reading) PhysicalStart() int64 {
+	if r.Compressed != nil {
+		return r.Compressed.Group.First().Start
+	}
+	return r.Item.First().Start
 }
 
 func (r *Reading) SetValue(v Value) {

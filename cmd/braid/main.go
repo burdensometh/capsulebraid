@@ -110,6 +110,7 @@ func bindLimits(fs *flag.FlagSet) *wire.Limits {
 	fs.IntVar(&l.Depth, "depth", l.Depth, "maximum nested group depth")
 	fs.IntVar(&l.Items, "items", l.Items, "maximum nested items processed")
 	fs.IntVar(&l.Samples, "samples", l.Samples, "maximum delivered samples")
+	fs.IntVar(&l.ExpandedBytes, "expanded-bytes", l.ExpandedBytes, "maximum decompressed bytes of one compressed group")
 	fs.IntVar(&l.Issues, "issues", l.Issues, "maximum visible nonterminal issues per stage")
 	return &l
 }

@@ -7,10 +7,14 @@ import (
 	"fmt"
 	"math"
 
+	"capsulebraid/compact"
 	"capsulebraid/wire"
 )
 
 func (s *Source) CheckReading(ctx context.Context, r wire.Reading) error {
+	if r.Compressed != nil {
+		return s.checkCompressedReading(ctx, r)
+	}
 	if r.PayloadBytes < 1 || r.PayloadBytes > wire.MaxPayload ||
 		r.Item.Size != r.PayloadBytes+wire.ItemHeaderSize+16 ||
 		r.Payload.Logical != r.Item.Logical+wire.ItemHeaderSize+16 ||
@@ -43,6 +47,83 @@ func (s *Source) CheckReading(ctx context.Context, r wire.Reading) error {
 	if err != nil {
 		return err
 	}
+	return compareValue(r, v, b)
+}
+
+// checkCompressedReading re-derives a reading that only exists inside a
+// decompressed group: it rereads the original compressed bytes, enforces the
+// same expansion allowance as decode, and proves the expanded item matches
+// every field of the reading.
+func (s *Source) checkCompressedReading(ctx context.Context, r wire.Reading) error {
+	info := r.Compressed
+	if info == nil || info.Group.Size <= 0 || info.Payload.Size <= 0 ||
+		info.ExpandedBytes <= r.Item.Logical {
+		return fmt.Errorf("inconsistent compressed reading interval")
+	}
+	if info.Algorithm != wire.ZlibAlgorithm ||
+		info.ExpandedBytes > s.capture.Limits().ExpandedBytes {
+		return fmt.Errorf("compressed reading exceeds its declared allowance")
+	}
+	if r.Item.Logical < 0 || r.Item.Size != r.PayloadBytes+wire.ItemHeaderSize+16 ||
+		r.Payload.Logical != r.Item.Logical+wire.ItemHeaderSize+16 ||
+		r.Payload.Size != r.PayloadBytes || len(r.Item.Parts) != 0 || len(r.Payload.Parts) != 0 {
+		return fmt.Errorf("compressed reading locations must be expanded offsets")
+	}
+	if err := info.Group.Verify(s.info.Size()); err != nil {
+		return err
+	}
+	if err := info.Payload.Verify(s.info.Size()); err != nil {
+		return err
+	}
+	groupBytes, err := s.ReadLocation(ctx, info.Group, wire.MaxRecord)
+	if err != nil {
+		return err
+	}
+	groupItem, err := wire.ReadItem(groupBytes, 0)
+	if err != nil {
+		return fmt.Errorf("read back compressed group: %w", err)
+	}
+	if groupItem.Kind != wire.Compressed || groupItem.Length() != len(groupBytes) {
+		return fmt.Errorf("physical item does not encode the compressed group")
+	}
+	header, compressed, err := wire.ParseCompressed(groupItem.Body)
+	if err != nil {
+		return err
+	}
+	expanded, err := compact.Decode(compressed, s.capture.Limits().ExpandedBytes)
+	if err != nil {
+		return err
+	}
+	if len(expanded) != info.ExpandedBytes || len(expanded) != int(header.Expanded) {
+		return fmt.Errorf("compressed expansion length disagrees with reading")
+	}
+	if r.Item.Logical < 0 || r.Payload.Logical < 0 ||
+		r.Payload.Logical+r.PayloadBytes > len(expanded) {
+		return fmt.Errorf("expanded reading offset lies outside its group")
+	}
+	item, err := wire.ReadItem(expanded, r.Item.Logical)
+	if err != nil {
+		return fmt.Errorf("read back expanded sample: %w", err)
+	}
+	if item.Kind != wire.Sample || item.Length() != r.Item.Size ||
+		item.BodyStart()+16 != r.Payload.Logical {
+		return fmt.Errorf("expanded item does not match the reading interval")
+	}
+	v, err := wire.ParseValue(item.Body)
+	if err != nil {
+		return fmt.Errorf("read back expanded value: %w", err)
+	}
+	if v.Tick != r.Tick || v.Clock != r.Clock || v.Channel != r.Channel ||
+		v.Encoding != r.Encoding || v.Quality != r.Quality {
+		return fmt.Errorf("expanded sample header does not match reading")
+	}
+	if !bytes.Equal(v.Raw, expanded[r.Payload.Logical:r.Payload.Logical+r.PayloadBytes]) {
+		return fmt.Errorf("expanded payload interval does not match its sample")
+	}
+	return compareValue(r, v, v.Raw)
+}
+
+func compareValue(r wire.Reading, v wire.Value, b []byte) error {
 	if !bytes.Equal(b, v.Raw) {
 		return fmt.Errorf("physical payload does not match physical sample")
 	}
