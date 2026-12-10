@@ -51,6 +51,8 @@ func (a app) run(ctx context.Context, args []string) int {
 		code, err = a.trace(ctx, args[1:])
 	case "decode":
 		code, err = a.decode(ctx, args[1:])
+	case "retained":
+		code, err = a.retained(ctx, args[1:])
 	case "replay", "channels", "audit":
 		code, err = a.replay(ctx, command, args[1:])
 	default:
@@ -72,7 +74,7 @@ func (a app) run(ctx context.Context, args []string) int {
 }
 
 func (a app) usage() {
-	fmt.Fprintln(a.err, "Usage: braid <pack|measure|survey|decode|replay|channels|audit|trace> [flags] file")
+	fmt.Fprintln(a.err, "Usage: braid <pack|measure|survey|decode|retained|replay|channels|audit|trace> [flags] file")
 	fmt.Fprintln(a.err, "Run braid <command> -h for its flags.")
 }
 

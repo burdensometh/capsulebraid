@@ -29,6 +29,27 @@ Use a fresh output path for each capture. An explicit `-replace` publishes a com
 
 Commands accept flags before the input path. Use `braid <command> -h` for options. Exit 0 means the command reached a normal result, which may include classified recoverable issues. Exit 1 indicates a fatal invocation, input or I/O problem. Survey, decode and replay report exit 2 after a processing budget stops their traversal. Audit mismatch and missing trace addresses exit 3.
 
+## Failed captures and retained volumes
+
+A capture writes through a private staging file in the destination directory and publishes only after the complete stream has been written and synced (a hard link for a new destination, or an atomic rename with `-replace`). If writing aborts after complete blocks have reached disk — for example a storage quota or a write I/O error — the partial staging prefix is preserved instead of being deleted, and the official destination is never created or replaced by the half-finished bytes.
+
+The prefix is moved next to the intended destination as a retained volume with an explicit incomplete marker:
+
+- `<target-base>.retained-incomplete-<UTC timestamp>-<random token>.cb` — the unmodified bytes already written, which remain a valid CapsuleBraid prefix with intact closed blocks; the name carries both `retained` and `incomplete` markers so the artifact is never mistaken for a published volume;
+- `<same stem>.json` — a retention receipt with `"kind":"capsulebraid-retained-volume"`, `"complete":false` and `"status":"incomplete"`, plus the abort reason (for example `file_size_quota`), the retained byte count and SHA-256, the verified physical blocks, every fully closed record with its exact physical `position`, the delivered readings, and the classified tail (`block_truncated` and `incomplete_record` entries naming the unfinished stream records).
+
+`pack` still exits 1 and writes the usual error envelope to stderr; the error detail names the retained volume, and the full receipt is emitted as `{"retention": {...}}` on stdout. `-retain-on-failure=false` restores the old delete-staging behavior, and `-retention-dir` places retained artifacts in another directory. When the quota also blocks writing the sidecar, the volume and the stdout receipt remain authoritative and the receipt's `receipt_error` records the failed sidecar write.
+
+Investigators open a retained volume with the ordinary readers — `braid decode`, `braid survey -fragments`, or `braid replay -check-locations` — which deliver every closed record and location and classify the truncated tail exactly as for any truncated capture. The dedicated delivery command prints the sidecar receipt when one exists and otherwise analyzes the volume live:
+
+```sh
+braid retained /tmp/bench/official.retained-incomplete-20261210T023112Z-dcdbdf65.cb
+```
+
+`retained` exits 0 for a normal result with classified issues and 2 when a processing budget stops traversal.
+
+The writer keeps no state between runs: a re-collection creates a fresh staging file and compiles the manifest from the start, so a successful retry publishes the complete canonical volume and never reads or mixes in retained content. If the destination already contains an official volume, a failed re-capture leaves that volume byte-identical and readable; the default no-clobber publication then refuses to overwrite it, and `-replace` publishes a completed replacement only after the full capture succeeds. `sh scripts/retain-scenario.sh /tmp/braid` exercises the quota abort, independent opening of the retained volume, the untouched official volume, and the clean retry.
+
 ## Fixtures and checks
 
 `testdata/bench-v1.json` describes two interleaved instrument streams. It places a nested waveform across physical blocks, uses both inherited and local clocks, and updates the first device's root clock later in the file. `testdata/bench-expected.json` contains its expected reading order, timestamp normalization, values and physical waveform payload ranges.

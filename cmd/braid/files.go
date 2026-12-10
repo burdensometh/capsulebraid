@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -18,9 +19,13 @@ func (a app) capture(ctx context.Context, command string, args []string) (int, e
 	l := bindLimits(fs)
 	var to *string
 	var replace *bool
+	var retainOnFailure *bool
+	var retentionDir *string
 	if command == "pack" {
 		to = fs.String("out", "", "destination capture file")
 		replace = fs.Bool("replace", false, "atomically replace the destination")
+		retainOnFailure = fs.Bool("retain-on-failure", true, "preserve the written prefix as a marked incomplete retained volume on capture failure")
+		retentionDir = fs.String("retention-dir", "", "directory for retained incomplete volumes (default: destination directory)")
 	}
 	path, err := fileArg(fs, args)
 	if err != nil {
@@ -39,9 +44,23 @@ func (a app) capture(ctx context.Context, command string, args []string) (int, e
 	if command == "measure" {
 		stats, err = capture.Measure(ctx, m, *l)
 	} else {
-		stats, err = capture.WriteFile(ctx, *to, m, *l, capture.PublishOptions{Replace: *replace})
+		options := capture.PublishOptions{Replace: *replace}
+		if !*retainOnFailure {
+			options.Retention = capture.DiscardOnFailure
+		}
+		options.RetentionDir = *retentionDir
+		stats, err = capture.WriteFile(ctx, *to, m, *l, options)
 	}
 	if err != nil {
+		var retentionErr *capture.RetentionError
+		if errors.As(err, &retentionErr) && retentionErr.Retention != nil {
+			// Machine-readable delivery of the preserved volume and its
+			// closed-record/tail classification on stdout; the normal error
+			// envelope is still written to stderr and the exit code stays 1.
+			_ = json.NewEncoder(a.out).Encode(struct {
+				Retention *capture.Retention `json:"retention"`
+			}{Retention: retentionErr.Retention})
+		}
 		return 1, err
 	}
 	return 0, json.NewEncoder(a.out).Encode(stats)
