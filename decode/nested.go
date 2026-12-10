@@ -73,6 +73,10 @@ func (p processor) invalidItem(local *scope, item wire.Item, cause error) error 
 		p.dropBand(local, channel)
 	case wire.Sample:
 		impact = wire.LostSample
+	case wire.BatchRun:
+		impact = wire.LostSample
+		b, _ := wire.ParseBatchBase(item.Body)
+		clock, channel = b.ID, b.Channel
 	}
 	return p.state.reportError(p.record, item.Start, item.Length(), cause, impact, clock, channel)
 }
@@ -85,6 +89,13 @@ func (p processor) visit(local *scope, item wire.Item) error {
 		return p.band(local, item)
 	case wire.Sample:
 		return p.reading(local, item)
+	case wire.BatchRun:
+		// A batch is core, never optional; an optional type-7 item is an
+		// extension and is skipped like any other unknown optional item.
+		if item.Flags&wire.OptionalItem != 0 {
+			return nil
+		}
+		return p.batch(local, item)
 	case wire.Group:
 		return p.group(local, item)
 	case wire.Marker:
@@ -207,6 +218,107 @@ func (p processor) reading(local *scope, item wire.Item) error {
 	}
 	r.SetValue(v)
 	return s.handler.OnReading(r)
+}
+
+// batch delivers one reading per member of a rebasable tick run. Each batch
+// carries its own base anchor, so a run starts from a reliable point even
+// after earlier clock state was lost; no inherited binding is required. Every
+// confirmed member resolves its normalized time directly against that base,
+// so it is exactly as accurate as the equivalent single-point sample. A delta
+// outside the declared step range reaches an unconfirmable member: that member
+// and every later member in the same run are reported as lost, while earlier
+// members and a following batch with a fresh base are unaffected.
+func (p processor) batch(local *scope, item wire.Item) error {
+	s, a := p.state, p.record
+	batch, err := wire.ParseBatch(item.Body)
+	if err != nil {
+		return s.reportError(a, item.Start, item.Length(), err, wire.LostSample, 0, 0)
+	}
+	band, ok := local.bands[batch.Channel]
+	if !ok {
+		return s.report(a, item.Start, item.Length(), wire.BandMissing, wire.LostSample,
+			"batch has no trusted sideband in its group", batch.ID, batch.Channel)
+	}
+	if batch.Enc != band.Encoding {
+		return s.report(a, item.Start, item.Length(), wire.SampleInvalid, wire.LostSample,
+			"batch encoding differs from active sideband", batch.ID, batch.Channel)
+	}
+	base := wire.Origin{Record: a.record, Item: a.layout.Position(item.BodyStart(), wire.BatchHeaderBytes)}
+	binding := timeline.Binding{Anchor: batch.Anchor, At: base}
+	width := batch.ValueBytes()
+	tick := batch.Anchor.Tick
+	// cause records why the current member can no longer be confirmed, so a
+	// later member is attributed to the specific earlier failure it inherits.
+	cause := wire.Code("")
+	dataStart := item.BodyStart() + wire.BatchHeaderBytes
+	for i := 0; i < batch.Members(); i++ {
+		if err := s.takeItem(a, item.Start); err != nil {
+			return err
+		}
+		valueAt := dataStart + i*(width+wire.BatchDeltaBytes)
+		if cause != "" {
+			if err := s.report(a, valueAt, width, cause, wire.LostSample,
+				batchCause(cause), batch.ID, batch.Channel); err != nil {
+				return err
+			}
+		} else {
+			stamp, err := binding.Stamp(tick)
+			if err != nil {
+				if err := s.reportError(a, valueAt, width, err, wire.LostSample, batch.ID, batch.Channel); err != nil {
+					return err
+				}
+				cause = wire.ErrorCode(err, wire.ClockOverflow)
+			} else {
+				if err := s.sampleCounter.Take(); err != nil {
+					return s.recordError(a, valueAt, err)
+				}
+				if s.handler.OnReading != nil {
+					r := wire.Reading{
+						Device: p.device.Device, Stream: a.stream, Record: a.record,
+						Channel: batch.Channel, Groups: slices.Clone(local.groups), Clock: batch.ID,
+						Tick: tick, NS: stamp.NS, Uncertainty: stamp.Uncertainty, Quality: batch.Quality,
+						Revision: band.Revision, Unit: band.Unit,
+						ClockOrigin: base, AnchorTick: tick, BandOrigin: band.at,
+						Item:    a.layout.Position(item.Start, item.Length()),
+						Payload: a.layout.Position(valueAt, width),
+						Batch: &wire.BatchOrigin{
+							Item:      a.layout.Position(item.Start, wire.BatchPrefixBytes(i, width)),
+							Base:      base.Item,
+							Index:     i,
+							Members:   batch.Members(),
+							Confirmed: true,
+						},
+					}
+					r.SetValue(wire.Value{
+						Channel: batch.Channel, Encoding: batch.Enc, Quality: batch.Quality,
+						Clock: batch.ID, Tick: tick, Raw: batch.Values[i],
+					})
+					if err := s.handler.OnReading(r); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		if i < len(batch.Deltas) {
+			// An out-of-range delta still advances the recorded run so later
+			// members inherit the failure deterministically rather than
+			// stopping the batch at an arbitrary point.
+			if !batch.DeltaValid(batch.Deltas[i]) {
+				cause = wire.BatchStep
+			}
+			if next, ok := wire.AddInt64(tick, batch.Deltas[i]); ok {
+				tick = next
+			}
+		}
+	}
+	return nil
+}
+
+func batchCause(code wire.Code) string {
+	if code == wire.BatchStep {
+		return "batch member follows an out-of-range delta"
+	}
+	return "batch member depends on an earlier clock failure"
 }
 
 func (p processor) marker(local *scope, item wire.Item) error {

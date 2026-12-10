@@ -9,23 +9,26 @@ import (
 )
 
 const (
-	tokenVersion = 1
+	tokenVersion = 2
 	tokenBytes   = 97
 )
 
 type key struct {
-	stream   uint32
-	record   uint64
-	logical  uint32
-	physical uint64
-	payload  uint32
+	stream    uint32
+	record    uint64
+	logical   uint32
+	physical  uint64
+	payloadAt uint32
 }
 
+// readingKey identifies a reading, not just its item. Batched members share
+// one item, so the payload's logical offset inside the item is what keeps
+// them distinct across a page boundary.
 func readingKey(r wire.Reading) key {
 	return key{
 		stream: r.Stream, record: r.Record,
 		logical: uint32(r.Item.Logical), physical: uint64(r.Item.First().Start),
-		payload: uint32(r.PayloadBytes),
+		payloadAt: uint32(r.Payload.Logical),
 	}
 }
 
@@ -38,7 +41,7 @@ func makeCursor(source, filter [sha256.Size]byte, point key) string {
 	binary.LittleEndian.PutUint64(buf[69:], point.record)
 	binary.LittleEndian.PutUint32(buf[77:], point.logical)
 	binary.LittleEndian.PutUint64(buf[81:], point.physical)
-	binary.LittleEndian.PutUint32(buf[89:], point.payload)
+	binary.LittleEndian.PutUint32(buf[89:], point.payloadAt)
 	binary.LittleEndian.PutUint32(buf[93:], wire.Checksum(buf[:93]))
 	return base64.RawURLEncoding.EncodeToString(buf[:])
 }
@@ -64,11 +67,11 @@ func parseCursor(token string, source, filter [sha256.Size]byte, fileSize int64)
 	}
 	point := key{
 		stream: le.Uint32(buf[65:]), record: le.Uint64(buf[69:]),
-		logical: le.Uint32(buf[77:]), physical: le.Uint64(buf[81:]), payload: le.Uint32(buf[89:]),
+		logical: le.Uint32(buf[77:]), physical: le.Uint64(buf[81:]), payloadAt: le.Uint32(buf[89:]),
 	}
 	if point.stream == 0 || point.record == 0 || point.logical >= wire.MaxRecord ||
 		point.physical < wire.FileHeaderSize || point.physical >= uint64(fileSize) ||
-		point.payload == 0 || point.payload > wire.MaxPayload {
+		point.payloadAt < point.logical || point.payloadAt >= wire.MaxRecord {
 		return key{}, wire.FormatError(wire.CursorInvalid, "replay cursor points outside reading space")
 	}
 	return point, nil

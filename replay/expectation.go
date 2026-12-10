@@ -24,23 +24,26 @@ type Expectation struct {
 }
 
 type ExpectedReading struct {
-	Stream        uint32       `json:"stream"`
-	Device        uint64       `json:"device"`
-	Record        uint64       `json:"record"`
-	Channel       uint16       `json:"channel"`
-	Groups        []uint32     `json:"groups,omitempty"`
-	Clock         uint32       `json:"clock"`
-	Tick          int64        `json:"tick"`
-	NS            int64        `json:"ns"`
-	Uncertainty   uint32       `json:"uncertainty_ns"`
-	Quality       uint8        `json:"quality"`
-	Revision      uint32       `json:"revision"`
-	Unit          string       `json:"unit"`
-	Signed        *int64       `json:"signed,omitempty"`
-	Float         *float64     `json:"float,omitempty"`
-	Hex           *string      `json:"hex,omitempty"`
-	PayloadBytes  int          `json:"payload_bytes"`
-	PayloadRanges []wire.Range `json:"payload_ranges,omitempty"`
+	Stream         uint32       `json:"stream"`
+	Device         uint64       `json:"device"`
+	Record         uint64       `json:"record"`
+	Channel        uint16       `json:"channel"`
+	Groups         []uint32     `json:"groups,omitempty"`
+	Clock          uint32       `json:"clock"`
+	Tick           int64        `json:"tick"`
+	NS             int64        `json:"ns"`
+	Uncertainty    uint32       `json:"uncertainty_ns"`
+	Quality        uint8        `json:"quality"`
+	Revision       uint32       `json:"revision"`
+	Unit           string       `json:"unit"`
+	Signed         *int64       `json:"signed,omitempty"`
+	Float          *float64     `json:"float,omitempty"`
+	Hex            *string      `json:"hex,omitempty"`
+	PayloadBytes   int          `json:"payload_bytes"`
+	PayloadRanges  []wire.Range `json:"payload_ranges,omitempty"`
+	BatchIndex     *int         `json:"batch_index,omitempty"`
+	BatchMembers   *int         `json:"batch_members,omitempty"`
+	BatchConfirmed *bool        `json:"batch_confirmed,omitempty"`
 }
 
 type ExpectedIssue struct {
@@ -163,7 +166,17 @@ func (r ExpectedReading) validate() error {
 		}
 	}
 	if len(r.PayloadRanges) > 0 {
-		return checkRanges(r.PayloadRanges, int64(r.PayloadBytes))
+		if err := checkRanges(r.PayloadRanges, int64(r.PayloadBytes)); err != nil {
+			return err
+		}
+	}
+	if r.BatchIndex != nil || r.BatchMembers != nil || r.BatchConfirmed != nil {
+		if r.BatchIndex == nil || r.BatchMembers == nil || r.BatchConfirmed == nil {
+			return fmt.Errorf("batch expectation needs index, members and confirmation together")
+		}
+		if *r.BatchIndex < 0 || *r.BatchMembers < 1 || *r.BatchIndex >= *r.BatchMembers {
+			return fmt.Errorf("batch expectation index lies outside its member count")
+		}
 	}
 	return nil
 }

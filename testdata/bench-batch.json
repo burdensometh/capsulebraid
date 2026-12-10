@@ -1,0 +1,118 @@
+{
+  "source": "b102030405060708090a0b0c0d0e0f10",
+  "created_ns": 901,
+  "block_bytes": 128,
+  "quantum": 64,
+  "lanes": 1,
+  "streams": [
+    {
+      "id": 1,
+      "device": {
+        "device": 41,
+        "channels": 1,
+        "label": "counter"
+      },
+      "records": [
+        {
+          "kind": "control",
+          "anchors": [
+            {
+              "id": 1,
+              "tick": 0,
+              "ns": 0,
+              "numerator": 1,
+              "denominator": 1,
+              "uncertainty_ns": 0
+            }
+          ]
+        },
+        {
+          "kind": "data",
+          "items": [
+            {
+              "sideband": {
+                "channel": 1,
+                "encoding": 1,
+                "revision": 1,
+                "unit": "count"
+              }
+            },
+            {
+              "batch": {
+                "anchor": {
+                  "id": 1,
+                  "tick": 100,
+                  "ns": 1000,
+                  "numerator": 1,
+                  "denominator": 1,
+                  "uncertainty_ns": 0
+                },
+                "channel": 1,
+                "max_step": 4,
+                "deltas": [
+                  1,
+                  1,
+                  1
+                ],
+                "signed": [
+                  10,
+                  20,
+                  30,
+                  40
+                ]
+              }
+            },
+            {
+              "batch": {
+                "anchor": {
+                  "id": 1,
+                  "tick": 150,
+                  "ns": 1500,
+                  "numerator": 1,
+                  "denominator": 1,
+                  "uncertainty_ns": 0
+                },
+                "channel": 1,
+                "max_step": 4,
+                "deltas": [
+                  1,
+                  99,
+                  1
+                ],
+                "signed": [
+                  50,
+                  60,
+                  70,
+                  80
+                ]
+              }
+            },
+            {
+              "batch": {
+                "anchor": {
+                  "id": 1,
+                  "tick": 200,
+                  "ns": 2000,
+                  "numerator": 1,
+                  "denominator": 1,
+                  "uncertainty_ns": 0
+                },
+                "channel": 1,
+                "max_step": 4,
+                "deltas": [
+                  1,
+                  1
+                ],
+                "signed": [
+                  90,
+                  100,
+                  110
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

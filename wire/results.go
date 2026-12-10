@@ -29,29 +29,44 @@ type Origin struct {
 	Item   Location `json:"item"`
 }
 
+// BatchOrigin cites the physical span a batched reading actually relies on.
+// A member reached by a valid delta depends on the batch base plus every delta
+// up to and including its own; Item is that exact prefix of the batch item,
+// and Base is the batch header carrying the anchor. When Confirmed is false a
+// delta at or before this member left the step range, so the tick is derived
+// but not independently attested.
+type BatchOrigin struct {
+	Item      Location `json:"item"`
+	Base      Location `json:"base"`
+	Index     int      `json:"index"`
+	Members   int      `json:"members"`
+	Confirmed bool     `json:"confirmed"`
+}
+
 type Reading struct {
-	Device       uint64   `json:"device"`
-	Stream       uint32   `json:"stream"`
-	Record       uint64   `json:"record"`
-	Channel      uint16   `json:"channel"`
-	Groups       []uint32 `json:"groups,omitempty"`
-	Clock        uint32   `json:"clock"`
-	Tick         int64    `json:"tick"`
-	NS           int64    `json:"ns"`
-	Uncertainty  uint32   `json:"uncertainty_ns"`
-	Encoding     Encoding `json:"encoding"`
-	Quality      uint8    `json:"quality"`
-	Revision     uint32   `json:"revision"`
-	Unit         string   `json:"unit"`
-	Signed       *int64   `json:"signed,omitempty"`
-	Float        *float64 `json:"float,omitempty"`
-	RawHex       string   `json:"raw_hex,omitempty"`
-	PayloadBytes int      `json:"payload_bytes"`
-	Item         Location `json:"item"`
-	ClockOrigin  Origin   `json:"clock_origin"`
-	AnchorTick   int64    `json:"anchor_tick"`
-	BandOrigin   Origin   `json:"band_origin"`
-	Payload      Location `json:"payload"`
+	Device       uint64       `json:"device"`
+	Stream       uint32       `json:"stream"`
+	Record       uint64       `json:"record"`
+	Channel      uint16       `json:"channel"`
+	Groups       []uint32     `json:"groups,omitempty"`
+	Clock        uint32       `json:"clock"`
+	Tick         int64        `json:"tick"`
+	NS           int64        `json:"ns"`
+	Uncertainty  uint32       `json:"uncertainty_ns"`
+	Encoding     Encoding     `json:"encoding"`
+	Quality      uint8        `json:"quality"`
+	Revision     uint32       `json:"revision"`
+	Unit         string       `json:"unit"`
+	Signed       *int64       `json:"signed,omitempty"`
+	Float        *float64     `json:"float,omitempty"`
+	RawHex       string       `json:"raw_hex,omitempty"`
+	PayloadBytes int          `json:"payload_bytes"`
+	Item         Location     `json:"item"`
+	ClockOrigin  Origin       `json:"clock_origin"`
+	AnchorTick   int64        `json:"anchor_tick"`
+	BandOrigin   Origin       `json:"band_origin"`
+	Payload      Location     `json:"payload"`
+	Batch        *BatchOrigin `json:"batch,omitempty"`
 }
 
 func (r *Reading) SetValue(v Value) {

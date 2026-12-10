@@ -35,6 +35,8 @@ const (
 	BandInvalid           Code = "band_invalid"
 	SampleInvalid         Code = "sample_invalid"
 	GroupInvalid          Code = "group_invalid"
+	BatchInvalid          Code = "batch_invalid"
+	BatchStep             Code = "batch_step"
 	MarkerInvalid         Code = "marker_invalid"
 	ResourceLimit         Code = "resource_limit"
 	CursorInvalid         Code = "cursor_invalid"

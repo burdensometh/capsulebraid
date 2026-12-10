@@ -89,17 +89,28 @@ func (s *Source) prove(ctx context.Context, report *TraceReport) error {
 		return err
 	}
 	report.Clock, report.Sideband = &clock, &band
-	all := make([]*tracedPart, 0, len(r.Item.Parts)+len(r.ClockOrigin.Item.Parts)+len(r.BandOrigin.Item.Parts))
-	for _, source := range []struct {
-		role string
-		loc  wire.Origin
-	}{
-		{"sample", wire.Origin{Record: r.Record, Item: r.Item}},
-		{"clock", r.ClockOrigin},
-		{"sideband", r.BandOrigin},
-	} {
-		for _, part := range source.loc.Item.Parts {
-			all = append(all, &tracedPart{value: VerifiedPart{Role: source.role, Part: part, Record: source.loc.Record}})
+	type claim struct {
+		role    string
+		record  uint64
+		segment wire.Location
+	}
+	claims := []claim{
+		{"sample", r.Record, r.Item},
+		{"clock", r.ClockOrigin.Record, r.ClockOrigin.Item},
+		{"sideband", r.BandOrigin.Record, r.BandOrigin.Item},
+	}
+	if r.Batch != nil {
+		// A batched reading depends on the batch base and on every delta up to
+		// its own member. Cite that exact prefix so the verified parts reflect
+		// the slices the tick actually rests on, not the whole batch. The clock
+		// claim is the same bytes as the base, so it is folded into batch_base.
+		claims[0] = claim{"batch", r.Record, r.Batch.Item}
+		claims[1] = claim{"batch_base", r.Record, r.Batch.Base}
+	}
+	var all []*tracedPart
+	for _, item := range claims {
+		for _, part := range item.segment.Parts {
+			all = append(all, &tracedPart{value: VerifiedPart{Role: item.role, Part: part, Record: item.record}})
 		}
 	}
 	if err := s.confirmParts(ctx, r.Stream, all); err != nil {
@@ -135,11 +146,26 @@ func (s *Source) verifyControls(ctx context.Context, r wire.Reading) (wire.Ancho
 	if r.BandOrigin.Record != r.Record || r.ClockOrigin.Record > r.Record {
 		return a, band, fmt.Errorf("control origin lies outside accepted record order")
 	}
-	item, err := s.readControl(ctx, r.ClockOrigin, wire.Clock, wire.ItemHeaderSize+32)
-	if err != nil {
-		return a, band, err
+	var err error
+	if r.Batch != nil {
+		// A batch base lives in the reading's own record, not in a control
+		// record, so it is verified against its base interval.
+		buf, readErr := s.ReadLocation(ctx, r.Batch.Base, wire.BatchHeaderBytes)
+		if readErr != nil {
+			return a, band, readErr
+		}
+		batch, parseErr := wire.ParseBatchBase(buf)
+		if parseErr != nil {
+			return a, band, parseErr
+		}
+		a = batch.Anchor
+	} else {
+		item, readErr := s.readControl(ctx, r.ClockOrigin, wire.Clock, wire.ItemHeaderSize+32)
+		if readErr != nil {
+			return a, band, readErr
+		}
+		a, err = wire.ParseAnchor(item.Body)
 	}
-	a, err = wire.ParseAnchor(item.Body)
 	if err != nil {
 		return a, band, err
 	}
@@ -150,11 +176,11 @@ func (s *Source) verifyControls(ctx context.Context, r wire.Reading) (wire.Ancho
 	if a.ID != r.Clock || stamp.NS != r.NS || stamp.Uncertainty != r.Uncertainty {
 		return a, band, fmt.Errorf("clock origin disagrees with reading")
 	}
-	item, err = s.readControl(ctx, r.BandOrigin, wire.Sideband, wire.ItemHeaderSize+8+wire.MaxLabel)
+	bandItem, err := s.readControl(ctx, r.BandOrigin, wire.Sideband, wire.ItemHeaderSize+8+wire.MaxLabel)
 	if err != nil {
 		return a, band, err
 	}
-	band, err = wire.ParseBand(item.Body)
+	band, err = wire.ParseBand(bandItem.Body)
 	if err != nil {
 		return a, band, err
 	}

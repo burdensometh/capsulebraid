@@ -24,6 +24,9 @@ func (c *compiler) node(local *compileScope, channels uint16, n Node, depth int)
 	case n.Sample != nil:
 		kind = wire.Sample
 		body, err = c.sample(local, *n.Sample)
+	case n.Batch != nil:
+		kind = wire.BatchRun
+		body, err = c.batch(local, *n.Batch)
 	case n.Group != nil:
 		kind = wire.Group
 		body, err = c.group(local, channels, *n.Group, depth)
@@ -79,6 +82,23 @@ func (c *compiler) sample(local *compileScope, s Sample) ([]byte, error) {
 	if err := c.samples.Take(); err != nil {
 		return nil, err
 	}
+	return v.Encode()
+}
+
+func (c *compiler) batch(local *compileScope, b Batch) ([]byte, error) {
+	v, err := b.value()
+	if err != nil {
+		return nil, err
+	}
+	band, found := local.bands[v.Channel]
+	if !found || band.Encoding != v.Enc {
+		return nil, fmt.Errorf("batch has no matching sideband on channel %d", v.Channel)
+	}
+	if err := c.samples.Take(); err != nil {
+		return nil, err
+	}
+	// The batch base is self-contained, so capture does not require an
+	// inherited clock binding the way single-point samples do.
 	return v.Encode()
 }
 

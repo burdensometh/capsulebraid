@@ -160,6 +160,20 @@ func (a *auditor) reading(r wire.Reading) {
 	}
 	a.value(n+1, e, r)
 	a.position(n+1, e, r)
+	a.batch(n+1, e, r)
+}
+
+func (a *auditor) batch(n int, e ExpectedReading, r wire.Reading) {
+	if e.BatchIndex == nil && r.Batch == nil {
+		return
+	}
+	if e.BatchIndex == nil || r.Batch == nil {
+		a.diff(Difference{"reading", n, "batch", fmt.Sprint(e.BatchIndex), fmt.Sprint(r.Batch)})
+		return
+	}
+	a.compare("reading", n, "batch_index", *e.BatchIndex, r.Batch.Index)
+	a.compare("reading", n, "batch_members", *e.BatchMembers, r.Batch.Members)
+	a.compare("reading", n, "batch_confirmed", *e.BatchConfirmed, r.Batch.Confirmed)
 }
 
 func (a *auditor) value(n int, e ExpectedReading, r wire.Reading) {

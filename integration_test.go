@@ -234,3 +234,165 @@ func TestReplayCursorAndNoClobber(t *testing.T) {
 		t.Fatalf("expected a source mismatch, got %v", err)
 	}
 }
+
+func batchFixture(t *testing.T) (capture.Manifest, replay.Expectation) {
+	t.Helper()
+	mf, err := os.Open("testdata/bench-batch.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mf.Close()
+	m, err := capture.ReadManifest(mf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ef, err := os.Open("testdata/bench-batch-expected.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ef.Close()
+	e, err := replay.ReadExpectation(ef)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m, e
+}
+
+func TestBatchedTicksRebase(t *testing.T) {
+	ctx := context.Background()
+	l := wire.DefaultLimits()
+	m, want := batchFixture(t)
+	path := filepath.Join(t.TempDir(), "batch.cb")
+	stats, err := capture.WriteFile(ctx, path, m, l, capture.PublishOptions{})
+	if err != nil || !stats.Published {
+		t.Fatalf("pack=%+v err=%v", stats, err)
+	}
+	raw := rawCapture(t, path)
+	reads, issues, dec := decodeBytes(t, raw, l)
+	if dec.Stopped {
+		t.Fatalf("decoder stopped: %+v", dec)
+	}
+	// Members 0 and 1 of the middle batch follow valid deltas and stay
+	// confirmed; the delta-2 member (index 2) and the one after it are lost.
+	var got []int64
+	for _, r := range reads {
+		got = append(got, r.NS)
+	}
+	if !slices.Equal(got, []int64{1000, 1001, 1002, 1003, 1500, 1501, 2000, 2001, 2002}) {
+		t.Fatalf("confirmed timestamps=%v", got)
+	}
+	var codes []wire.Code
+	for _, issue := range issues {
+		codes = append(codes, issue.Code)
+	}
+	if !slices.Equal(codes, []wire.Code{wire.BatchStep, wire.BatchStep}) {
+		t.Fatalf("issues=%+v", issues)
+	}
+	// A confirmed batch member matches the same value as a single sample.
+	if reads[4].Tick != 150 || reads[4].NS != 1500 || reads[4].AnchorTick != 150 {
+		t.Fatalf("first confirmed batch member=%+v", reads[4])
+	}
+	if reads[6].NS != 2000 || reads[6].Batch == nil || reads[6].Batch.Members != 3 || !reads[6].Batch.Confirmed {
+		t.Fatalf("fresh-base batch member=%+v", reads[6])
+	}
+	if len(reads[6].Batch.Item.Parts) == 0 {
+		t.Fatalf("batch member cites no dependency prefix")
+	}
+	source, err := replay.Open(ctx, path, l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer source.Close()
+	audit, err := source.Audit(ctx, want, replay.AuditOptions{ReadBack: true})
+	if err != nil || !audit.Match || audit.CheckedLocations != 9 {
+		t.Fatalf("audit=%+v err=%v", audit, err)
+	}
+	for _, r := range reads {
+		if r.Batch == nil {
+			continue
+		}
+		if err := source.CheckReading(ctx, r); err != nil {
+			t.Fatalf("readback of batch member %d/%d: %v", r.Batch.Index, r.Batch.Members, err)
+		}
+	}
+	// Every confirmed member traces to its dependency prefix and base.
+	trace, err := source.Trace(ctx, replay.ReadingAddress{Stream: 1, Record: 3, Logical: reads[3].Item.Logical})
+	if err != nil || !trace.Found || trace.Reading == nil || trace.Reading.Batch == nil {
+		t.Fatalf("trace=%+v err=%v", trace, err)
+	}
+	roles := map[string]bool{}
+	for _, part := range trace.VerifiedParts {
+		roles[part.Role] = true
+	}
+	if !roles["batch"] || !roles["batch_base"] || !roles["sideband"] {
+		t.Fatalf("trace did not verify batch dependencies: %+v", trace.VerifiedParts)
+	}
+}
+
+func TestBatchCursorPagingDistinguishesMembers(t *testing.T) {
+	ctx := context.Background()
+	l := wire.DefaultLimits()
+	m, _ := batchFixture(t)
+	path := filepath.Join(t.TempDir(), "batch.cb")
+	if _, err := capture.WriteFile(ctx, path, m, l, capture.PublishOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	run := func(options replay.Options) replay.Page {
+		t.Helper()
+		source, err := replay.Open(ctx, path, l)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer source.Close()
+		page, err := source.Replay(ctx, options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return page
+	}
+	first := run(replay.Options{MaxRows: 3, CheckLocations: true})
+	if len(first.Readings) != 3 || first.Next == "" {
+		t.Fatalf("first page=%+v", first)
+	}
+	second := run(replay.Options{MaxRows: 3, After: first.Next, CheckLocations: true})
+	if len(second.Readings) != 3 || second.Readings[0].Tick != 103 {
+		t.Fatalf("cursor skipped or repeated batch members: %+v", second.Readings[0])
+	}
+	third := run(replay.Options{MaxRows: 3, After: second.Next, CheckLocations: true})
+	if third.Next != "" || len(third.Readings) != 3 || third.Readings[0].Tick != 200 {
+		t.Fatalf("third page=%+v", third)
+	}
+}
+
+func TestBatchStepIsolatedPerMember(t *testing.T) {
+	ctx := context.Background()
+	l := wire.DefaultLimits()
+	m, _ := batchFixture(t)
+	// Keep the first good batch and the risky middle batch, drop the fresh
+	// one. The middle batch's second delta is out of range, so only its first
+	// two members survive.
+	m.Streams[0].Records[1].Items = m.Streams[0].Records[1].Items[:3]
+	path := filepath.Join(t.TempDir(), "step.cb")
+	if _, err := capture.WriteFile(ctx, path, m, l, capture.PublishOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	reads, issues, stats := decodeBytes(t, rawCapture(t, path), l)
+	if stats.Stopped || len(reads) != 6 {
+		t.Fatalf("reads=%d issues=%v stats=%+v", len(reads), issues, stats)
+	}
+	ns := make([]int64, 0, len(reads))
+	for _, r := range reads {
+		ns = append(ns, r.NS)
+	}
+	if !slices.Equal(ns, []int64{1000, 1001, 1002, 1003, 1500, 1501}) {
+		t.Fatalf("confirmed members=%v", ns)
+	}
+	if len(issues) != 2 || issues[0].Code != wire.BatchStep ||
+		issues[0].Range.Start >= issues[1].Range.Start {
+		t.Fatalf("expected two ascending batch_step issues: %+v", issues)
+	}
+	if reads[0].Batch == nil || reads[0].Batch.Confirmed != true ||
+		reads[0].Batch.Members != 4 || reads[0].Batch.Index != 0 {
+		t.Fatalf("first member origin=%+v", reads[0].Batch)
+	}
+}

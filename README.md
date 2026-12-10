@@ -23,7 +23,7 @@ Use a fresh output path for each capture. An explicit `-replace` publishes a com
 - `survey` reports verified blocks and fragment ranges. Sequence and byte windows limit the detail shown. Counters cover the entire traversal.
 - `decode` streams JSON events in physical completion order. It preserves logical item order inside a complete record. It reports independently recoverable problems and continues with later records.
 - `replay` reopens the capture, restores context from its start, and selects channels or times. Time bounds are inclusive at the start and exclusive at the end. The center mode checks the estimate, overlap checks whether the uncertainty interval meets the window, and contained requires the whole interval to fit. A cursor binds a reading to the exact source bytes and canonical filter. The caller can change the page size when resuming. Cursors provide consistency checks for local operation.
-- `trace` takes a reading's stream, record and `item.logical` address. It verifies the fragment membership and actual bytes of the sample, clock anchor and sideband. Normalized time is recomputed against the anchor and the reading's translated tick.
+- `trace` takes a reading's stream, record and `item.logical` address. It verifies the fragment membership and actual bytes of the sample, clock anchor and sideband. Normalized time is recomputed against the anchor and the reading's translated tick. For a batched reading it verifies the exact batch prefix the tick depends on: the base header plus every delta up to that member, cited as the `batch` and `batch_base` roles.
 - `audit` compares an independently supplied ordered list of selected readings and a complete ordered issue list. Each reading may specify physical payload intervals. By default the command also rereads all selected sample bytes from those positions.
 - `channels` summarizes selected consumers by device, stream, channel, revision, encoding and unit. It reports byte counts, extrema, physical endpoints and time regressions.
 
@@ -32,6 +32,8 @@ Commands accept flags before the input path. Use `braid <command> -h` for option
 ## Fixtures and checks
 
 `testdata/bench-v1.json` describes two interleaved instrument streams. It places a nested waveform across physical blocks, uses both inherited and local clocks, and updates the first device's root clock later in the file. `testdata/bench-expected.json` contains its expected reading order, timestamp normalization, values and physical waveform payload ranges.
+
+`testdata/bench-batch.json` and `testdata/bench-batch-expected.json` exercise rebasable batches. The first batch is a run of adjacent ticks whose deltas all lie inside the declared step range. A second batch carries one out-of-range delta: its early members stay confirmed while the member reached by the bad delta and the ones after it are reported lost, and a third batch with a fresh base resumes confirmed readings. Every confirmed batch member matches the equivalent single-point sample, and each reading cites the exact prefix it depends on.
 
 ```sh
 go test -count=1 ./...
